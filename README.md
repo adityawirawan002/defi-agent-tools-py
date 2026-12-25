@@ -6,7 +6,7 @@ Zero-dependency Python 3.10+ AI-agent toolpack for **non-custodial DeFi & predic
 - **Zero API keys, zero KYC, zero custody** — private keys never enter this library or its backing servers.
 - **13 live, typed tools** backed by 5 production Cloudflare Worker MCP & REST rails:
   - **Polymarket CLOB V2 (`sharp.monis.dpdns.org`)** — whale prints, top-whales leaderboard, wallet position mirror, UMA Optimistic Oracle disputes, unsigned EIP-712 CLOB V2 order builder.
-  - **Polymarket Perps (89 Markets) & 8-Venue FundingRadar (`funding.monis.dpdns.org`)** — live Polymarket Perpetual 1h funding APR & OI (`pre_ipo`, `commodity`/GPU, `equity`, `index`, `crypto`), plus 8-venue perp funding-rate arbitrage (Hyperliquid, Binance, Bybit, Lighter, dYdX v4, Aster, Gate.io, Polymarket Perps).
+  - **Polymarket Perps (89 Markets) & 8-Venue FundingRadar (`sharp.monis.dpdns.org/perps` & `funding.monis.dpdns.org`)** — live Polymarket Perpetual 1h funding APR & OI across 89 SSR per-market pages (`pre_ipo` e.g. [OPENAI-USD](https://sharp.monis.dpdns.org/perps/OPENAI-USD), `commodity`/GPU e.g. [H100-USD](https://sharp.monis.dpdns.org/perps/H100-USD), `equity`, `index`, `crypto` e.g. [BTC-USD](https://sharp.monis.dpdns.org/perps/BTC-USD)), plus 8-venue perp funding-rate arbitrage (Hyperliquid, Binance, Bybit, Lighter, dYdX v4, Aster, Gate.io, Polymarket Perps).
   - **Polymarket vs Kalshi CrossArb (`arb.monis.dpdns.org`)** — live cross-venue prediction market arbitrage & spread divergences with exact Kalshi fee net edge.
   - **Solana Rug-Shield + Jupiter Ultra V2 (`swap.monis.dpdns.org`)** — on-chain SPL/Token-2022 rug check, Jupiter Ultra V2 swap quotes, atomic pre-trade safe swap plans.
   - **59-Chain AgentRoute (`route.monis.dpdns.org`)** — multi-DEX EVM/Solana quotes & 59-chain cross-chain bridge quotes (Relay, Across, deBridge DLN, LI.FI, Mayan Swift).
@@ -45,6 +45,7 @@ from defi_agent_tools import (
 
 whales = polymarket_top_whales(time_period="week", limit=5)
 perps = polymarket_perps_funding(category="pre_ipo", sort="apr", limit=5)
+openai_perp = polymarket_perps_funding(symbol="OPENAI-USD")
 funding_arbs = perp_funding_arb(dex_only=True, limit=5)
 poly_kalshi = polymarket_kalshi_arb(limit=5)
 sol_plan = solana_safe_swap_plan("SOL", "USDC", amount_ui=0.25)
@@ -123,7 +124,7 @@ Prefer native MCP? Connect directly to our Official MCP Registry servers:
 }
 ```
 
-- `io.github.adityawirawan002/sharp-polymarket` (`npx @moni73/sharp-poly-cli@1.2.0`)
+- `io.github.adityawirawan002/sharp-polymarket` (`npx @moni73/sharp-poly-cli@1.4.0`, 11 tools)
 - `io.github.adityawirawan002/solana-rug-swap` (`npx @moni73/solana-rug-swap-mcp@1.0.0`)
 - `io.github.adityawirawan002/agentroute` (`npx @moni73/swap-widget@1.0.0`)
 
@@ -138,7 +139,7 @@ Prefer native MCP? Connect directly to our Official MCP Registry servers:
 | `polymarket_mirror_wallet` | Sharp (`sharp.monis.dpdns.org`) | Live open positions & CLOB V2 mirror specs for any `0x` wallet |
 | `polymarket_uma_disputes` | Sharp (`sharp.monis.dpdns.org`) | Active UMA Optimistic Oracle disputes & challenge spreads |
 | `polymarket_build_clob_v2_order` | Sharp (`sharp.monis.dpdns.org`) | Unsigned EIP-712 CLOB V2 order payload for local signing |
-| `polymarket_perps_funding` | FundingRadar (`funding.monis.dpdns.org`) | 89-market Polymarket Perps 1h funding APR & OI (`pre_ipo`, `commodity`/GPU, `equity`, `index`, `crypto`) |
+| `polymarket_perps_funding` | Sharp Perps (`sharp.monis.dpdns.org/api/perps`) | 89-market Polymarket Perps 1h funding APR, OI & single-symbol lookup (`OPENAI-USD`, `H100-USD`, `BTC-USD`, `pre_ipo`, `commodity`/GPU, `equity`, `index`, `crypto`) |
 | `perp_funding_arb` | FundingRadar (`funding.monis.dpdns.org`) | 8-venue perp funding-rate arbitrage (Hyperliquid, Binance, Bybit, Lighter, dYdX, Aster, Gate, Polymarket Perps) |
 | `polymarket_kalshi_arb` | CrossArb (`arb.monis.dpdns.org`) | Cross-venue Polymarket vs Kalshi (+ Limitless Base) prediction market spreads & net arbs |
 | `solana_rug_check` | moni-swap (`swap.monis.dpdns.org`) | On-chain SPL/Token-2022 authority + DexScreener Rug-Shield audit |
@@ -158,6 +159,25 @@ All data scans, whale feeds, UMA dispute lookups, Rug-Shield checks, quotes, and
 | **Polymarket CLOB V2 (Sharp)** | **15 bps taker / 5 bps maker** | Builder code `0xa5fb30003b1d2a747f6bfe19a75976b0ef9641641d351e20ee205c81adad1a88` | [sharp.monis.dpdns.org](https://sharp.monis.dpdns.org) |
 | **Solana Rug-Shield + Jupiter Ultra V2** | **50 bps gross / 40 bps net** | Jupiter Referral PDA `6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV` | [swap.monis.dpdns.org](https://swap.monis.dpdns.org) |
 | **59-Chain AgentRoute Swap & Bridge** | **20–40 bps** | Protocol-native integrator fee (Relay/Across/deBridge/LI.FI/KyberSwap/ParaSwap/0x/CoW) | [route.monis.dpdns.org](https://route.monis.dpdns.org) |
+
+---
+
+## Live 89-Perps Pages & 10-Domain Moni Ecosystem
+
+- **89 Polymarket Perps SSR Market Pages:** [sharp.monis.dpdns.org/perps](https://sharp.monis.dpdns.org/perps) — direct per-symbol pages including [OPENAI-USD](https://sharp.monis.dpdns.org/perps/OPENAI-USD), [H100-USD](https://sharp.monis.dpdns.org/perps/H100-USD), [BTC-USD](https://sharp.monis.dpdns.org/perps/BTC-USD) (`npx @moni73/sharp-poly-cli perps --symbol OPENAI-USD`)
+
+| Domain | Role |
+|---|---|
+| [monis.dpdns.org](https://monis.dpdns.org) | Moni Ecosystem Hub & Agent Directory |
+| [sharp.monis.dpdns.org](https://sharp.monis.dpdns.org) | Sharp — Polymarket CLOB V2 Whales, Copy Whales, UMA OracleWatch & 89 Perps (`/perps/<SYM>`) |
+| [swap.monis.dpdns.org](https://swap.monis.dpdns.org) | Solana Rug-Shield & Jupiter Ultra V2 Safe Swap |
+| [route.monis.dpdns.org](https://route.monis.dpdns.org) | AgentRoute — 59-Chain EVM/Solana DEX & Cross-Chain Bridge Router |
+| [funding.monis.dpdns.org](https://funding.monis.dpdns.org) | FundingRadar — 8-Venue Perp Funding-Rate Arbitrage & Per-Asset `/funding/<BASE>` |
+| [arb.monis.dpdns.org](https://arb.monis.dpdns.org) | CrossArb — Polymarket vs Kalshi (+ Limitless Base) Prediction Arbitrage |
+| [yield.monis.dpdns.org](https://yield.monis.dpdns.org) | LoopGuard — DeFi Stablecoin Yield & Looping Risk Scanner |
+| [tools.monis.dpdns.org](https://tools.monis.dpdns.org) | Moni Developer & Agent Tooling Suite |
+| [x402.monis.dpdns.org](https://x402.monis.dpdns.org) | SolQuant-402 — Pay-Per-Call x402 Intelligence & MCP API |
+| [monitor.monis.dpdns.org](https://monitor.monis.dpdns.org) | Live Ecosystem Status & Uptime Monitor |
 
 ---
 

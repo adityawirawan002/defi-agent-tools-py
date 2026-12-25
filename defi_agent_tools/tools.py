@@ -21,6 +21,9 @@ from typing import Any, Callable
 DEFAULT_SHARP_MCP_URL = os.environ.get(
     "SHARP_MCP_URL", "https://sharp.monis.dpdns.org/mcp"
 )
+DEFAULT_SHARP_PERPS_API_URL = os.environ.get(
+    "SHARP_PERPS_API_URL", "https://sharp.monis.dpdns.org/api/perps"
+)
 DEFAULT_SWAP_MCP_URL = os.environ.get(
     "SWAP_MCP_URL", "https://swap.monis.dpdns.org/mcp"
 )
@@ -39,7 +42,7 @@ POLYMARKET_BUILDER_CODE = (
 )
 SOLANA_REFERRAL_ACCOUNT = "6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV"
 
-USER_AGENT = "defi-agent-tools-py/0.2.0 (+https://github.com/adityawirawan002/defi-agent-tools-py)"
+USER_AGENT = "defi-agent-tools-py/0.3.0 (+https://github.com/adityawirawan002/defi-agent-tools-py)"
 
 
 class DeFiToolError(RuntimeError):
@@ -636,14 +639,23 @@ def polymarket_perps_funding(
     """Scan live Polymarket Perpetuals (89 markets) for 1h funding APR and OI.
 
     Covers `pre_ipo` (e.g. `OPENAI-USD`), `commodity`/GPU (`H100-USD`, `B300-USD`),
-    `equity`, `index`, and `crypto` markets via `funding.monis.dpdns.org`.
+    `equity`, `index`, and `crypto` markets via `https://sharp.monis.dpdns.org/api/perps`
+    with case-insensitive `symbol` filtering (e.g. `OPENAI-USD`, `H100-USD`, `BTC-USD`).
     """
-    url = _resolve_rest_url(
-        endpoint or DEFAULT_FUNDING_API_URL, "/api/polymarket-perps"
-    )
+    if endpoint:
+        clean = endpoint.rstrip("/")
+        if "/api/" in clean:
+            url = clean
+        elif "funding.monis.dpdns.org" in clean:
+            url = f"{clean}/api/polymarket-perps"
+        else:
+            url = f"{clean}/api/perps"
+    else:
+        url = _resolve_rest_url(DEFAULT_SHARP_PERPS_API_URL, "/api/perps")
+    clean_symbol = symbol.strip() if isinstance(symbol, str) and symbol.strip() else None
     return _call_json_api(
         url,
-        {"category": category, "sort": sort, "symbol": symbol, "limit": limit},
+        {"category": category, "sort": sort, "symbol": clean_symbol, "limit": limit},
         timeout=timeout,
     )
 

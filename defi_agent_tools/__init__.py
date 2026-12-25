@@ -18,6 +18,7 @@ from .tools import (
     DEFAULT_FUNDING_API_URL,
     DEFAULT_ROUTE_MCP_URL,
     DEFAULT_SHARP_MCP_URL,
+    DEFAULT_SHARP_PERPS_API_URL,
     DEFAULT_SWAP_MCP_URL,
     OPENAI_TOOL_SCHEMAS,
     POLYMARKET_BUILDER_CODE,
@@ -41,12 +42,13 @@ from .tools import (
     solana_swap_quote,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",
     "DeFiToolError",
     "DEFAULT_SHARP_MCP_URL",
+    "DEFAULT_SHARP_PERPS_API_URL",
     "DEFAULT_SWAP_MCP_URL",
     "DEFAULT_ROUTE_MCP_URL",
     "DEFAULT_FUNDING_API_URL",

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "defi-agent-tools"
-version = "0.2.0"
+version = "0.3.0"
 description = "Zero-dependency Python AI-agent toolpack (13 live tools) for Polymarket CLOB V2, Polymarket Perps (89 markets) & 8-venue perp funding arb, Polymarket vs Kalshi arbitrage, Solana Rug-Shield + Jupiter Ultra V2, and 59-chain AgentRoute swaps/bridges."
 readme = "README.md"
 license = { text = "MIT" }

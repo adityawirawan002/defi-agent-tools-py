@@ -148,7 +148,7 @@ class SchemaAndDispatchTests(unittest.TestCase):
         self.assertTrue(all(r["ok"] for r in (r1, r2, r3, r4, r5, r6)))
         self.assertEqual(
             urls[0],
-            f"{dat.DEFAULT_FUNDING_API_URL}/api/polymarket-perps?category=pre_ipo&sort=apr&symbol=OPENAI&limit=3",
+            f"{dat.DEFAULT_SHARP_PERPS_API_URL}?category=pre_ipo&sort=apr&symbol=OPENAI&limit=3",
         )
         self.assertEqual(
             urls[1],
@@ -161,7 +161,7 @@ class SchemaAndDispatchTests(unittest.TestCase):
         )
         self.assertEqual(
             urls[4],
-            f"{dat.DEFAULT_FUNDING_API_URL}/api/polymarket-perps?limit=3",
+            f"{dat.DEFAULT_SHARP_PERPS_API_URL}?limit=3",
         )
         self.assertEqual(urls[5], f"{dat.DEFAULT_ARB_API_URL}/api/spreads?limit=2")
 
@@ -343,6 +343,16 @@ class LiveSmokeTests(unittest.TestCase):
         self.assertEqual(perps.get("venue"), "polymarket_perps")
         self.assertTrue(perps.get("markets"))
         self.assertGreaterEqual(perps.get("totalMarkets", 0), 50)
+
+        openai_perp = polymarket_perps_funding(symbol="OPENAI-USD")
+        self.assertTrue(openai_perp.get("ok"), f"Perps symbol lookup failed: {openai_perp}")
+        self.assertEqual(openai_perp.get("count"), 1)
+        self.assertEqual(openai_perp["markets"][0]["symbol"], "OPENAI-USD")
+
+        openai_lower = polymarket_perps_funding(symbol="openai-usd")
+        self.assertTrue(openai_lower.get("ok"))
+        self.assertEqual(openai_lower.get("count"), 1)
+        self.assertEqual(openai_lower["markets"][0]["symbol"], "OPENAI-USD")
 
         arbs = perp_funding_arb(dex_only=True, limit=3)
         self.assertTrue(arbs.get("ok"), f"Funding arb failed: {arbs}")
