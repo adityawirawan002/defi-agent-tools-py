@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
@@ -26,13 +27,19 @@ DEFAULT_SWAP_MCP_URL = os.environ.get(
 DEFAULT_ROUTE_MCP_URL = os.environ.get(
     "ROUTE_MCP_URL", "https://route.monis.dpdns.org/mcp"
 )
+DEFAULT_FUNDING_API_URL = os.environ.get(
+    "FUNDING_API_URL", "https://funding.monis.dpdns.org"
+)
+DEFAULT_ARB_API_URL = os.environ.get(
+    "ARB_API_URL", "https://arb.monis.dpdns.org"
+)
 
 POLYMARKET_BUILDER_CODE = (
     "0xa5fb30003b1d2a747f6bfe19a75976b0ef9641641d351e20ee205c81adad1a88"
 )
 SOLANA_REFERRAL_ACCOUNT = "6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV"
 
-USER_AGENT = "defi-agent-tools-py/1.0.0 (+https://github.com/adityawirawan002/defi-agent-tools-py)"
+USER_AGENT = "defi-agent-tools-py/0.2.0 (+https://github.com/adityawirawan002/defi-agent-tools-py)"
 
 
 class DeFiToolError(RuntimeError):
@@ -52,6 +59,78 @@ class DeFiToolError(RuntimeError):
 
 def _drop_none(mapping: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in mapping.items() if v is not None}
+
+
+def _resolve_rest_url(base_or_full: str, suffix_path: str) -> str:
+    clean = base_or_full.rstrip("/")
+    if clean.endswith(suffix_path):
+        return clean
+    return f"{clean}{suffix_path}"
+
+
+def _call_json_api(
+    url: str,
+    params: dict[str, Any] | None = None,
+    *,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Invoke a keyless JSON REST GET endpoint with query parameters."""
+    query_items: dict[str, str] = {}
+    for key, val in _drop_none(params or {}).items():
+        if isinstance(val, bool):
+            query_items[key] = "true" if val else "false"
+        elif str(val).strip() != "":
+            query_items[key] = str(val)
+
+    target_url = url
+    if query_items:
+        sep = "&" if "?" in url else "?"
+        target_url = f"{url}{sep}{urllib.parse.urlencode(query_items)}"
+
+    req = urllib.request.Request(
+        target_url,
+        method="GET",
+        headers={
+            "Accept": "application/json",
+            "User-Agent": USER_AGENT,
+        },
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            status_code = getattr(resp, "status", 200)
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise DeFiToolError(
+            f"HTTP {exc.code} calling {target_url}: {err_body[:300]}",
+            status_code=exc.code,
+            payload=err_body,
+        ) from exc
+    except urllib.error.URLError as exc:
+        raise DeFiToolError(
+            f"Network error calling {target_url}: {exc.reason}"
+        ) from exc
+
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise DeFiToolError(
+            f"Invalid JSON from {target_url}: {raw[:200]}",
+            status_code=status_code,
+            payload=raw,
+        ) from exc
+
+    if isinstance(parsed, dict):
+        if parsed.get("ok") is False:
+            detail = parsed.get("error") or json.dumps(parsed)[:300]
+            raise DeFiToolError(
+                f"API error from {target_url}: {detail}",
+                status_code=status_code,
+                payload=parsed,
+            )
+        return parsed
+    return {"result": parsed}
 
 
 def _call_mcp_tool(
@@ -541,6 +620,69 @@ def agentroute_bridge_quote(
 
 
 # ---------------------------------------------------------------------------
+# Polymarket Perps Funding, 8-Venue Perp Funding Arb & Poly vs Kalshi Arb
+# ---------------------------------------------------------------------------
+
+
+def polymarket_perps_funding(
+    category: str | None = None,
+    sort: str | None = None,
+    symbol: str | None = None,
+    limit: int | None = None,
+    *,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Scan live Polymarket Perpetuals (89 markets) for 1h funding APR and OI.
+
+    Covers `pre_ipo` (e.g. `OPENAI-USD`), `commodity`/GPU (`H100-USD`, `B300-USD`),
+    `equity`, `index`, and `crypto` markets via `funding.monis.dpdns.org`.
+    """
+    url = _resolve_rest_url(
+        endpoint or DEFAULT_FUNDING_API_URL, "/api/polymarket-perps"
+    )
+    return _call_json_api(
+        url,
+        {"category": category, "sort": sort, "symbol": symbol, "limit": limit},
+        timeout=timeout,
+    )
+
+
+def perp_funding_arb(
+    symbol: str | None = None,
+    dex_only: bool | None = None,
+    limit: int | None = None,
+    *,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Scan live 8-venue perpetual funding-rate arbitrage opportunities.
+
+    Compares Hyperliquid, Binance, Bybit, Lighter, dYdX v4, Aster DEX, Gate.io,
+    and Polymarket Perps with 7-day fee-amortized net APR and optional DEX-only legs.
+    """
+    url = _resolve_rest_url(
+        endpoint or DEFAULT_FUNDING_API_URL, "/api/opportunities"
+    )
+    return _call_json_api(
+        url,
+        {"symbol": symbol, "dexOnly": dex_only, "limit": limit},
+        timeout=timeout,
+    )
+
+
+def polymarket_kalshi_arb(
+    limit: int | None = None,
+    *,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Scan live cross-venue Polymarket vs Kalshi (+ Limitless Base) arbitrage spreads."""
+    url = _resolve_rest_url(endpoint or DEFAULT_ARB_API_URL, "/api/spreads")
+    return _call_json_api(url, {"limit": limit}, timeout=timeout)
+
+
+# ---------------------------------------------------------------------------
 # Canonical Tool Registry & OpenAI / Anthropic JSON Schemas
 # ---------------------------------------------------------------------------
 
@@ -555,6 +697,9 @@ TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "solana_safe_swap_plan": solana_safe_swap_plan,
     "agentroute_quote": agentroute_quote,
     "agentroute_bridge_quote": agentroute_bridge_quote,
+    "polymarket_perps_funding": polymarket_perps_funding,
+    "perp_funding_arb": perp_funding_arb,
+    "polymarket_kalshi_arb": polymarket_kalshi_arb,
 }
 
 TOOL_SPECS: list[dict[str, Any]] = [
@@ -984,6 +1129,87 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "polymarket_perps_funding",
+        "description": (
+            "Scan live Polymarket Perpetuals (89 markets across pre_ipo, commodity/GPU, "
+            "equity, index, crypto) for 1h funding APR, open interest USD, mark/index "
+            "price, and long/short positioning."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string",
+                    "enum": ["all", "pre_ipo", "commodity", "equity", "index", "crypto"],
+                    "description": "Optional Polymarket Perps category filter.",
+                },
+                "sort": {
+                    "type": "string",
+                    "enum": ["apr", "oi"],
+                    "description": "Sort by absolute funding APR ('apr') or open interest USD ('oi').",
+                },
+                "symbol": {
+                    "type": "string",
+                    "description": "Optional market symbol filter (e.g. 'OPENAI', 'H100-USD', 'BTC').",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Maximum Polymarket Perps markets to return (1-100).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "perp_funding_arb",
+        "description": (
+            "Scan live 8-venue perpetual funding-rate arbitrage opportunities "
+            "(Hyperliquid, Binance, Bybit, Lighter, dYdX v4, Aster, Gate.io, "
+            "Polymarket Perps) with 7-day fee-amortized net APR and DEX-only filtering."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "type": "string",
+                    "description": "Optional normalized base symbol filter (e.g. 'BTC', 'ETH', 'SOL').",
+                },
+                "dex_only": {
+                    "type": "boolean",
+                    "description": "When true, restrict both long and short legs to non-custodial perp DEXs.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Maximum funding arbitrage opportunities to return (1-100).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "polymarket_kalshi_arb",
+        "description": (
+            "Scan live cross-venue Polymarket vs Kalshi (+ Limitless Base) prediction "
+            "market arbitrage & spread divergences with exact Kalshi fee net edge."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Maximum matched spread opportunities to return (1-100).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
 ]
 
 OPENAI_TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -1033,6 +1259,16 @@ _CAMEL_TO_SNAKE_ALIASES: dict[str, str] = {
     "amountRaw": "amount_raw",
     "originDecimals": "origin_decimals",
     "destinationDecimals": "destination_decimals",
+    "dexOnly": "dex_only",
+}
+
+_TOOL_NAME_ALIASES: dict[str, str] = {
+    "polymarketPerpsFunding": "polymarket_perps_funding",
+    "get_polymarket_perps_funding": "polymarket_perps_funding",
+    "perpFundingArb": "perp_funding_arb",
+    "get_top_funding_arbs": "perp_funding_arb",
+    "polymarketKalshiArb": "polymarket_kalshi_arb",
+    "get_cross_venue_arbs": "polymarket_kalshi_arb",
 }
 
 
@@ -1045,7 +1281,8 @@ def dispatch_tool(
     Accepts both canonical `snake_case` keys and `camelCase` aliases so model
     tool calls work cleanly across OpenAI, Anthropic, and MCP conventions.
     """
-    fn = TOOL_FUNCTIONS.get(name)
+    canonical_name = _TOOL_NAME_ALIASES.get(name, name)
+    fn = TOOL_FUNCTIONS.get(canonical_name)
     if fn is None:
         valid = ", ".join(sorted(TOOL_FUNCTIONS))
         raise ValueError(f"Unknown tool '{name}'. Available tools: {valid}")

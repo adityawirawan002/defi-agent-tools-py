@@ -4,8 +4,10 @@ Zero-dependency Python 3.10+ AI-agent toolpack for **non-custodial DeFi & predic
 
 - **Zero mandatory dependencies** — pure Python standard library (`urllib` + `json`).
 - **Zero API keys, zero KYC, zero custody** — private keys never enter this library or its backing servers.
-- **10 live, typed tools** backed by 3 production Cloudflare Worker MCP servers:
+- **13 live, typed tools** backed by 5 production Cloudflare Worker MCP & REST rails:
   - **Polymarket CLOB V2 (`sharp.monis.dpdns.org`)** — whale prints, top-whales leaderboard, wallet position mirror, UMA Optimistic Oracle disputes, unsigned EIP-712 CLOB V2 order builder.
+  - **Polymarket Perps (89 Markets) & 8-Venue FundingRadar (`funding.monis.dpdns.org`)** — live Polymarket Perpetual 1h funding APR & OI (`pre_ipo`, `commodity`/GPU, `equity`, `index`, `crypto`), plus 8-venue perp funding-rate arbitrage (Hyperliquid, Binance, Bybit, Lighter, dYdX v4, Aster, Gate.io, Polymarket Perps).
+  - **Polymarket vs Kalshi CrossArb (`arb.monis.dpdns.org`)** — live cross-venue prediction market arbitrage & spread divergences with exact Kalshi fee net edge.
   - **Solana Rug-Shield + Jupiter Ultra V2 (`swap.monis.dpdns.org`)** — on-chain SPL/Token-2022 rug check, Jupiter Ultra V2 swap quotes, atomic pre-trade safe swap plans.
   - **59-Chain AgentRoute (`route.monis.dpdns.org`)** — multi-DEX EVM/Solana quotes & 59-chain cross-chain bridge quotes (Relay, Across, deBridge DLN, LI.FI, Mayan Swift).
 
@@ -34,11 +36,17 @@ pip install "defi-agent-tools[crewai] @ git+https://github.com/adityawirawan002/
 ```python
 from defi_agent_tools import (
     polymarket_top_whales,
+    polymarket_perps_funding,
+    perp_funding_arb,
+    polymarket_kalshi_arb,
     solana_safe_swap_plan,
     agentroute_bridge_quote,
 )
 
 whales = polymarket_top_whales(time_period="week", limit=5)
+perps = polymarket_perps_funding(category="pre_ipo", sort="apr", limit=5)
+funding_arbs = perp_funding_arb(dex_only=True, limit=5)
+poly_kalshi = polymarket_kalshi_arb(limit=5)
 sol_plan = solana_safe_swap_plan("SOL", "USDC", amount_ui=0.25)
 bridge = agentroute_bridge_quote(
     "base", "arbitrum", "ETH", "ETH", amount="0.05", provider="auto"
@@ -121,7 +129,7 @@ Prefer native MCP? Connect directly to our Official MCP Registry servers:
 
 ---
 
-## Tool Catalog (10 Functions)
+## Tool Catalog (13 Functions)
 
 | Function | Backing Rail | Purpose |
 |---|---|---|
@@ -130,6 +138,9 @@ Prefer native MCP? Connect directly to our Official MCP Registry servers:
 | `polymarket_mirror_wallet` | Sharp (`sharp.monis.dpdns.org`) | Live open positions & CLOB V2 mirror specs for any `0x` wallet |
 | `polymarket_uma_disputes` | Sharp (`sharp.monis.dpdns.org`) | Active UMA Optimistic Oracle disputes & challenge spreads |
 | `polymarket_build_clob_v2_order` | Sharp (`sharp.monis.dpdns.org`) | Unsigned EIP-712 CLOB V2 order payload for local signing |
+| `polymarket_perps_funding` | FundingRadar (`funding.monis.dpdns.org`) | 89-market Polymarket Perps 1h funding APR & OI (`pre_ipo`, `commodity`/GPU, `equity`, `index`, `crypto`) |
+| `perp_funding_arb` | FundingRadar (`funding.monis.dpdns.org`) | 8-venue perp funding-rate arbitrage (Hyperliquid, Binance, Bybit, Lighter, dYdX, Aster, Gate, Polymarket Perps) |
+| `polymarket_kalshi_arb` | CrossArb (`arb.monis.dpdns.org`) | Cross-venue Polymarket vs Kalshi (+ Limitless Base) prediction market spreads & net arbs |
 | `solana_rug_check` | moni-swap (`swap.monis.dpdns.org`) | On-chain SPL/Token-2022 authority + DexScreener Rug-Shield audit |
 | `solana_swap_quote` | moni-swap (`swap.monis.dpdns.org`) | Jupiter Ultra V2 swap quote + optional unsigned base64 tx |
 | `solana_safe_swap_plan` | moni-swap (`swap.monis.dpdns.org`) | Atomic Rug-Shield check + Jupiter Ultra V2 swap plan |

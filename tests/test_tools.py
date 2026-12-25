@@ -25,8 +25,11 @@ from defi_agent_tools import (
     as_langchain_tools,
     as_openai_tools,
     dispatch_tool,
+    perp_funding_arb,
     polymarket_build_clob_v2_order,
+    polymarket_kalshi_arb,
     polymarket_mirror_wallet,
+    polymarket_perps_funding,
     polymarket_top_whales,
     polymarket_uma_disputes,
     polymarket_whales,
@@ -48,6 +51,9 @@ EXPECTED_TOOLS = {
     "solana_safe_swap_plan",
     "agentroute_quote",
     "agentroute_bridge_quote",
+    "polymarket_perps_funding",
+    "perp_funding_arb",
+    "polymarket_kalshi_arb",
 }
 
 
@@ -67,11 +73,11 @@ class _FakeHTTPResponse:
 
 
 class SchemaAndDispatchTests(unittest.TestCase):
-    def test_all_ten_tools_registered_and_schemas_valid(self) -> None:
+    def test_all_thirteen_tools_registered_and_schemas_valid(self) -> None:
         self.assertEqual(set(TOOL_FUNCTIONS.keys()), EXPECTED_TOOLS)
-        self.assertEqual(len(TOOL_SPECS), 10)
-        self.assertEqual(len(OPENAI_TOOL_SCHEMAS), 10)
-        self.assertEqual(len(ANTHROPIC_TOOL_SCHEMAS), 10)
+        self.assertEqual(len(TOOL_SPECS), 13)
+        self.assertEqual(len(OPENAI_TOOL_SCHEMAS), 13)
+        self.assertEqual(len(ANTHROPIC_TOOL_SCHEMAS), 13)
 
         openai_names = set()
         for schema in OPENAI_TOOL_SCHEMAS:
@@ -123,6 +129,41 @@ class SchemaAndDispatchTests(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             dispatch_tool("nonexistent_defi_tool", {})
         self.assertIn("Unknown tool", str(ctx.exception))
+
+    def test_perps_funding_and_crossarb_rest_routing(self) -> None:
+        urls: list[str] = []
+
+        def fake_urlopen(req, timeout=25.0):
+            urls.append(req.full_url)
+            return _FakeHTTPResponse({"ok": True, "url": req.full_url})
+
+        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            r1 = polymarket_perps_funding(category="pre_ipo", sort="apr", symbol="OPENAI", limit=3)
+            r2 = perp_funding_arb(symbol="BTC", dex_only=True, limit=4)
+            r3 = polymarket_kalshi_arb(limit=5)
+            r4 = dispatch_tool("perpFundingArb", '{"symbol": "ETH", "dexOnly": true, "limit": 2}')
+            r5 = dispatch_tool("get_polymarket_perps_funding", {"limit": 3})
+            r6 = dispatch_tool("polymarketKalshiArb", {"limit": 2})
+
+        self.assertTrue(all(r["ok"] for r in (r1, r2, r3, r4, r5, r6)))
+        self.assertEqual(
+            urls[0],
+            f"{dat.DEFAULT_FUNDING_API_URL}/api/polymarket-perps?category=pre_ipo&sort=apr&symbol=OPENAI&limit=3",
+        )
+        self.assertEqual(
+            urls[1],
+            f"{dat.DEFAULT_FUNDING_API_URL}/api/opportunities?symbol=BTC&dexOnly=true&limit=4",
+        )
+        self.assertEqual(urls[2], f"{dat.DEFAULT_ARB_API_URL}/api/spreads?limit=5")
+        self.assertEqual(
+            urls[3],
+            f"{dat.DEFAULT_FUNDING_API_URL}/api/opportunities?symbol=ETH&dexOnly=true&limit=2",
+        )
+        self.assertEqual(
+            urls[4],
+            f"{dat.DEFAULT_FUNDING_API_URL}/api/polymarket-perps?limit=3",
+        )
+        self.assertEqual(urls[5], f"{dat.DEFAULT_ARB_API_URL}/api/spreads?limit=2")
 
     def test_mcp_error_raises_defi_tool_error(self) -> None:
         def fake_urlopen(req, timeout=25.0):
@@ -208,7 +249,7 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual([t["name"] for t in oa], ["polymarket_whales", "solana_rug_check"])
 
             lc = as_langchain_tools()
-            self.assertEqual(len(lc), 10)
+            self.assertEqual(len(lc), 13)
             self.assertEqual({t.name for t in lc}, EXPECTED_TOOLS)
 
             cr = as_crewai_tools(["agentroute_quote"])
@@ -295,6 +336,23 @@ class LiveSmokeTests(unittest.TestCase):
         self.assertTrue(bridge_q.get("ok"), f"Bridge quote failed: {bridge_q}")
         self.assertEqual(bridge_q.get("originChain"), "base")
         self.assertEqual(bridge_q.get("destinationChain"), "arbitrum")
+
+    def test_live_perps_funding_and_crossarb_tools(self) -> None:
+        perps = polymarket_perps_funding(category="pre_ipo", sort="apr", limit=3)
+        self.assertTrue(perps.get("ok"), f"Perps funding failed: {perps}")
+        self.assertEqual(perps.get("venue"), "polymarket_perps")
+        self.assertTrue(perps.get("markets"))
+        self.assertGreaterEqual(perps.get("totalMarkets", 0), 50)
+
+        arbs = perp_funding_arb(dex_only=True, limit=3)
+        self.assertTrue(arbs.get("ok"), f"Funding arb failed: {arbs}")
+        self.assertTrue(arbs.get("opportunities"))
+        self.assertGreaterEqual(len(arbs.get("activeVenues", [])), 6)
+
+        spreads = polymarket_kalshi_arb(limit=3)
+        self.assertTrue(spreads.get("ok"), f"CrossArb failed: {spreads}")
+        self.assertEqual(spreads.get("service"), "crossarb")
+        self.assertTrue(spreads.get("opportunities"))
 
 
 if __name__ == "__main__":

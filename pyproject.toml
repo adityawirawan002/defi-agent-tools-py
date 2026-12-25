@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "defi-agent-tools"
-version = "1.0.0"
-description = "Zero-dependency Python AI-agent toolpack for non-custodial Polymarket CLOB V2, Solana Rug-Shield + Jupiter Ultra V2, and 59-chain AgentRoute swaps/bridges (OpenAI Agents SDK, LangChain, CrewAI & raw function calling)."
+version = "0.2.0"
+description = "Zero-dependency Python AI-agent toolpack (13 live tools) for Polymarket CLOB V2, Polymarket Perps (89 markets) & 8-venue perp funding arb, Polymarket vs Kalshi arbitrage, Solana Rug-Shield + Jupiter Ultra V2, and 59-chain AgentRoute swaps/bridges."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -16,6 +16,10 @@ keywords = [
   "ai-agents",
   "defi",
   "polymarket",
+  "polymarket-perps",
+  "funding-rates",
+  "kalshi",
+  "arbitrage",
   "solana",
   "jupiter",
   "cross-chain",
