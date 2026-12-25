@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "defi-agent-tools"
+version = "1.0.0"
+description = "Zero-dependency Python AI-agent toolpack for non-custodial Polymarket CLOB V2, Solana Rug-Shield + Jupiter Ultra V2, and 59-chain AgentRoute swaps/bridges (OpenAI Agents SDK, LangChain, CrewAI & raw function calling)."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Aditya Wirawan", email = "adityawirawan002@users.noreply.github.com" }
+]
+keywords = [
+  "ai-agents",
+  "defi",
+  "polymarket",
+  "solana",
+  "jupiter",
+  "cross-chain",
+  "openai-agents",
+  "langchain",
+  "crewai",
+  "mcp",
+  "function-calling"
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Topic :: Office/Business :: Financial :: Investment"
+]
+dependencies = []
+
+[project.optional-dependencies]
+openai = ["openai-agents>=0.0.1"]
+langchain = ["langchain-core>=0.2.0"]
+crewai = ["crewai>=0.50.0"]
+all = ["openai-agents>=0.0.1", "langchain-core>=0.2.0", "crewai>=0.50.0"]
+
+[project.urls]
+Homepage = "https://monis.dpdns.org"
+Repository = "https://github.com/adityawirawan002/defi-agent-tools-py"
+Issues = "https://github.com/adityawirawan002/defi-agent-tools-py/issues"
+
+[tool.setuptools.packages.find]
+include = ["defi_agent_tools*"]

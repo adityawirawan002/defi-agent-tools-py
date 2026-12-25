@@ -1,0 +1,169 @@
+# `defi-agent-tools-py`
+
+Zero-dependency Python 3.10+ AI-agent toolpack for **non-custodial DeFi & prediction market execution** across **OpenAI Agents SDK**, **LangChain**, **CrewAI**, **Anthropic Claude**, and raw function calling.
+
+- **Zero mandatory dependencies** — pure Python standard library (`urllib` + `json`).
+- **Zero API keys, zero KYC, zero custody** — private keys never enter this library or its backing servers.
+- **10 live, typed tools** backed by 3 production Cloudflare Worker MCP servers:
+  - **Polymarket CLOB V2 (`sharp.monis.dpdns.org`)** — whale prints, top-whales leaderboard, wallet position mirror, UMA Optimistic Oracle disputes, unsigned EIP-712 CLOB V2 order builder.
+  - **Solana Rug-Shield + Jupiter Ultra V2 (`swap.monis.dpdns.org`)** — on-chain SPL/Token-2022 rug check, Jupiter Ultra V2 swap quotes, atomic pre-trade safe swap plans.
+  - **59-Chain AgentRoute (`route.monis.dpdns.org`)** — multi-DEX EVM/Solana quotes & 59-chain cross-chain bridge quotes (Relay, Across, deBridge DLN, LI.FI, Mayan Swift).
+
+---
+
+## Install
+
+```bash
+pip install git+https://github.com/adityawirawan002/defi-agent-tools-py.git
+```
+
+Optional framework extras (not required for core usage or raw OpenAI/Anthropic function calling):
+
+```bash
+pip install "defi-agent-tools[openai] @ git+https://github.com/adityawirawan002/defi-agent-tools-py.git"
+pip install "defi-agent-tools[langchain] @ git+https://github.com/adityawirawan002/defi-agent-tools-py.git"
+pip install "defi-agent-tools[crewai] @ git+https://github.com/adityawirawan002/defi-agent-tools-py.git"
+```
+
+---
+
+## Quick Start
+
+### 1. Direct Python (Zero Dependencies)
+
+```python
+from defi_agent_tools import (
+    polymarket_top_whales,
+    solana_safe_swap_plan,
+    agentroute_bridge_quote,
+)
+
+whales = polymarket_top_whales(time_period="week", limit=5)
+sol_plan = solana_safe_swap_plan("SOL", "USDC", amount_ui=0.25)
+bridge = agentroute_bridge_quote(
+    "base", "arbitrum", "ETH", "ETH", amount="0.05", provider="auto"
+)
+```
+
+### 2. OpenAI Agents SDK & Raw Function Calling
+
+```python
+# OpenAI Agents SDK (`pip install openai-agents`)
+from agents import Agent
+from defi_agent_tools import as_openai_tools
+
+agent = Agent(
+    name="DeFi Quant Agent",
+    instructions="Audit tokens before quoting swaps and never request private keys.",
+    tools=as_openai_tools(),
+)
+```
+
+```python
+# Raw OpenAI Chat Completions (zero framework dependencies)
+from defi_agent_tools import OPENAI_TOOL_SCHEMAS, dispatch_tool
+
+# Pass `tools=OPENAI_TOOL_SCHEMAS` to client.chat.completions.create(...)
+result = dispatch_tool("solana_rug_check", '{"mint": "USDC"}')
+```
+
+### 3. LangChain
+
+```python
+from defi_agent_tools import as_langchain_tools
+
+tools = as_langchain_tools([
+    "polymarket_whales",
+    "polymarket_mirror_wallet",
+    "solana_safe_swap_plan",
+    "agentroute_quote",
+])
+```
+
+### 4. CrewAI
+
+```python
+from crewai import Agent
+from defi_agent_tools import as_crewai_tools
+
+researcher = Agent(
+    role="On-Chain Flow Analyst",
+    goal="Track Polymarket whales and verify Solana token safety before swaps",
+    backstory="Non-custodial DeFi quant specialist.",
+    tools=as_crewai_tools(),
+)
+```
+
+### 5. Anthropic Claude & Official MCP Servers
+
+```python
+from defi_agent_tools import ANTHROPIC_TOOL_SCHEMAS, dispatch_tool
+
+# Pass `tools=ANTHROPIC_TOOL_SCHEMAS` to anthropic.Anthropic().messages.create(...)
+result = dispatch_tool("polymarket_uma_disputes", {"status": "disputed", "limit": 5})
+```
+
+Prefer native MCP? Connect directly to our Official MCP Registry servers:
+
+```json
+{
+  "mcpServers": {
+    "sharp-polymarket": { "url": "https://sharp.monis.dpdns.org/mcp" },
+    "solana-rug-swap": { "url": "https://swap.monis.dpdns.org/mcp" },
+    "agentroute": { "url": "https://route.monis.dpdns.org/mcp" }
+  }
+}
+```
+
+- `io.github.adityawirawan002/sharp-polymarket` (`npx @moni73/sharp-poly-cli@1.2.0`)
+- `io.github.adityawirawan002/solana-rug-swap` (`npx @moni73/solana-rug-swap-mcp@1.0.0`)
+- `io.github.adityawirawan002/agentroute` (`npx @moni73/swap-widget@1.0.0`)
+
+---
+
+## Tool Catalog (10 Functions)
+
+| Function | Backing Rail | Purpose |
+|---|---|---|
+| `polymarket_whales` | Sharp (`sharp.monis.dpdns.org`) | Live whale prints ranked by conviction score |
+| `polymarket_top_whales` | Sharp (`sharp.monis.dpdns.org`) | Weekly/daily/monthly/all-time profitable whale leaderboard |
+| `polymarket_mirror_wallet` | Sharp (`sharp.monis.dpdns.org`) | Live open positions & CLOB V2 mirror specs for any `0x` wallet |
+| `polymarket_uma_disputes` | Sharp (`sharp.monis.dpdns.org`) | Active UMA Optimistic Oracle disputes & challenge spreads |
+| `polymarket_build_clob_v2_order` | Sharp (`sharp.monis.dpdns.org`) | Unsigned EIP-712 CLOB V2 order payload for local signing |
+| `solana_rug_check` | moni-swap (`swap.monis.dpdns.org`) | On-chain SPL/Token-2022 authority + DexScreener Rug-Shield audit |
+| `solana_swap_quote` | moni-swap (`swap.monis.dpdns.org`) | Jupiter Ultra V2 swap quote + optional unsigned base64 tx |
+| `solana_safe_swap_plan` | moni-swap (`swap.monis.dpdns.org`) | Atomic Rug-Shield check + Jupiter Ultra V2 swap plan |
+| `agentroute_quote` | AgentRoute (`route.monis.dpdns.org`) | Single-chain EVM/Solana DEX quote (KyberSwap, ParaSwap, 0x, Jupiter) |
+| `agentroute_bridge_quote` | AgentRoute (`route.monis.dpdns.org`) | 59-chain cross-chain bridge quote (Relay, Across, deBridge, LI.FI, Mayan) |
+
+---
+
+## Transparent Non-Custodial Fee Schedule
+
+All data scans, whale feeds, UMA dispute lookups, Rug-Shield checks, quotes, and unsigned order builds are **100% free**. Protocol-native integrator fees apply **only** when a user signs and executes an on-chain order or swap in their own wallet:
+
+| Rail | Executed Trade Fee | On-Chain Identifier | Live Web / Demo |
+|---|---|---|---|
+| **Polymarket CLOB V2 (Sharp)** | **15 bps taker / 5 bps maker** | Builder code `0xa5fb30003b1d2a747f6bfe19a75976b0ef9641641d351e20ee205c81adad1a88` | [sharp.monis.dpdns.org](https://sharp.monis.dpdns.org) |
+| **Solana Rug-Shield + Jupiter Ultra V2** | **50 bps gross / 40 bps net** | Jupiter Referral PDA `6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV` | [swap.monis.dpdns.org](https://swap.monis.dpdns.org) |
+| **59-Chain AgentRoute Swap & Bridge** | **20–40 bps** | Protocol-native integrator fee (Relay/Across/deBridge/LI.FI/KyberSwap/ParaSwap/0x/CoW) | [route.monis.dpdns.org](https://route.monis.dpdns.org) |
+
+---
+
+## Tests & Examples
+
+```bash
+# Run full unit + live read-only smoke test suite
+python3 -m unittest discover -s tests -v
+
+# Offline unit tests only
+SKIP_LIVE=1 python3 -m unittest discover -s tests -v
+
+# Run zero-dependency examples
+python3 examples/polymarket_whale_scanner.py
+python3 examples/openai_function_calling.py
+```
+
+## License
+
+MIT — see [LICENSE](./LICENSE).

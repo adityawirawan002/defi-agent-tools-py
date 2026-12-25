@@ -1,0 +1,1073 @@
+"""Zero-dependency DeFi tool functions, JSON Schemas, and tool dispatcher.
+
+All calls target live, keyless, zero-KYC, non-custodial Streamable HTTP MCP
+endpoints backed by Cloudflare Workers:
+- Polymarket CLOB V2 (Sharp): https://sharp.monis.dpdns.org/mcp
+- Solana Rug-Shield + Jupiter Ultra V2: https://swap.monis.dpdns.org/mcp
+- 59-Chain AgentRoute Swap & Bridge: https://route.monis.dpdns.org/mcp
+
+No private keys are ever accepted, transmitted, or stored by this package.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.request
+from typing import Any, Callable
+
+DEFAULT_SHARP_MCP_URL = os.environ.get(
+    "SHARP_MCP_URL", "https://sharp.monis.dpdns.org/mcp"
+)
+DEFAULT_SWAP_MCP_URL = os.environ.get(
+    "SWAP_MCP_URL", "https://swap.monis.dpdns.org/mcp"
+)
+DEFAULT_ROUTE_MCP_URL = os.environ.get(
+    "ROUTE_MCP_URL", "https://route.monis.dpdns.org/mcp"
+)
+
+POLYMARKET_BUILDER_CODE = (
+    "0xa5fb30003b1d2a747f6bfe19a75976b0ef9641641d351e20ee205c81adad1a88"
+)
+SOLANA_REFERRAL_ACCOUNT = "6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV"
+
+USER_AGENT = "defi-agent-tools-py/1.0.0 (+https://github.com/adityawirawan002/defi-agent-tools-py)"
+
+
+class DeFiToolError(RuntimeError):
+    """Raised when a live DeFi MCP/REST call returns an HTTP or protocol error."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        payload: Any = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.payload = payload
+
+
+def _drop_none(mapping: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in mapping.items() if v is not None}
+
+
+def _call_mcp_tool(
+    endpoint: str,
+    tool_name: str,
+    arguments: dict[str, Any],
+    *,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Invoke a remote Streamable HTTP MCP 2025-03-26 JSON-RPC `tools/call`."""
+    body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": tool_name,
+                "arguments": _drop_none(arguments),
+            },
+        }
+    ).encode("utf-8")
+
+    req = urllib.request.Request(
+        endpoint,
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "User-Agent": USER_AGENT,
+        },
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            status_code = getattr(resp, "status", 200)
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise DeFiToolError(
+            f"HTTP {exc.code} calling {tool_name} at {endpoint}: {err_body[:300]}",
+            status_code=exc.code,
+            payload=err_body,
+        ) from exc
+    except urllib.error.URLError as exc:
+        raise DeFiToolError(
+            f"Network error calling {tool_name} at {endpoint}: {exc.reason}"
+        ) from exc
+
+    try:
+        envelope = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise DeFiToolError(
+            f"Invalid JSON from {endpoint} ({tool_name}): {raw[:200]}",
+            status_code=status_code,
+            payload=raw,
+        ) from exc
+
+    if "error" in envelope and envelope["error"]:
+        err = envelope["error"]
+        msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
+        raise DeFiToolError(
+            f"MCP JSON-RPC error in {tool_name}: {msg}",
+            status_code=status_code,
+            payload=err,
+        )
+
+    result = envelope.get("result", {})
+    if not isinstance(result, dict):
+        return {"result": result}
+
+    structured = result.get("structuredContent")
+    parsed_payload: Any = structured
+    if parsed_payload is None:
+        content = result.get("content") or []
+        if content and isinstance(content[0], dict) and "text" in content[0]:
+            text = content[0]["text"]
+            try:
+                parsed_payload = json.loads(text)
+            except json.JSONDecodeError:
+                parsed_payload = {"text": text}
+        else:
+            parsed_payload = result
+
+    if result.get("isError"):
+        err_msg = (
+            parsed_payload.get("error")
+            if isinstance(parsed_payload, dict) and parsed_payload.get("error")
+            else str(parsed_payload)[:300]
+        )
+        raise DeFiToolError(
+            f"Tool error in {tool_name}: {err_msg}",
+            status_code=status_code,
+            payload=parsed_payload,
+        )
+
+    if isinstance(parsed_payload, dict):
+        return parsed_payload
+    return {"data": parsed_payload}
+
+
+# ---------------------------------------------------------------------------
+# Polymarket CLOB V2 (Sharp — 15 bps taker / 5 bps maker builder rail)
+# ---------------------------------------------------------------------------
+
+
+def polymarket_whales(
+    min_usd: float = 0,
+    limit: int = 10,
+    query: str | None = None,
+    *,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Scan live Polymarket whale trades ranked by Sharp conviction score.
+
+    Args:
+        min_usd: Minimum whale trade notional in USD (default 0).
+        limit: Maximum number of whale prints to return (1-25, default 10).
+        query: Optional market question or slug keyword filter.
+        endpoint: Override Sharp MCP URL (defaults to `https://sharp.monis.dpdns.org/mcp`).
+        timeout: Request timeout in seconds.
+    """
+    return _call_mcp_tool(
+        endpoint or DEFAULT_SHARP_MCP_URL,
+        "sharp_scan_whales",
+        {"min_usd": min_usd, "limit": limit, "query": query},
+        timeout=timeout,
+    )
+
+
+def polymarket_top_whales(
+    time_period: str = "week",
+    sort_by: str = "PNL",
+    limit: int = 15,
+    *,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Fetch top profitable Polymarket whales from the live leaderboard.
+
+    Args:
+        time_period: Leaderboard window: `"day"`, `"week"`, `"month"`, or `"all"`.
+        sort_by: Sort metric: `"PNL"` or `"VOLUME"`.
+        limit: Number of whales to return (1-25, default 15).
+        endpoint: Override Sharp MCP URL.
+        timeout: Request timeout in seconds.
+    """
+    return _call_mcp_tool(
+        endpoint or DEFAULT_SHARP_MCP_URL,
+        "sharp_top_whales",
+        {"time_period": time_period, "sort_by": sort_by, "limit": limit},
+        timeout=timeout,
+    )
+
+
+def polymarket_mirror_wallet(
+    address: str,
+    limit: int = 20,
+    sort_by: str = "CURRENT_VALUE",
+    *,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Inspect any Polymarket `0x` wallet's live open positions & mirror specs.
+
+    Args:
+        address: Polygon/Polymarket wallet address (`0x` + 40 hex chars).
+        limit: Maximum open positions to return (1-50, default 20).
+        sort_by: `"CURRENT_VALUE"`, `"CASHPNL"`, `"PERCENTPNL"`, or `"SIZE"`.
+        endpoint: Override Sharp MCP URL.
+        timeout: Request timeout in seconds.
+    """
+    return _call_mcp_tool(
+        endpoint or DEFAULT_SHARP_MCP_URL,
+        "sharp_mirror_wallet",
+        {"address": address, "limit": limit, "sort_by": sort_by},
+        timeout=timeout,
+    )
+
+
+def polymarket_uma_disputes(
+    status: str = "all",
+    limit: int = 10,
+    min_volume: float = 0,
+    *,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Scan live Polymarket UMA Optimistic Oracle disputes & proposed resolutions.
+
+    Args:
+        status: Filter by UMA status: `"all"`, `"disputed"`, or `"proposed"`.
+        limit: Maximum number of disputes to return (1-20, default 10).
+        min_volume: Minimum market volume in USD (default 0).
+        endpoint: Override Sharp MCP URL.
+        timeout: Request timeout in seconds.
+    """
+    return _call_mcp_tool(
+        endpoint or DEFAULT_SHARP_MCP_URL,
+        "sharp_scan_uma_disputes",
+        {"status": status, "limit": limit, "min_volume": min_volume},
+        timeout=timeout,
+    )
+
+
+def polymarket_build_clob_v2_order(
+    price: float,
+    *,
+    token_id: str | None = None,
+    slug: str | None = None,
+    condition_id: str | None = None,
+    outcome: str = "Yes",
+    side: str = "BUY",
+    usd: float | None = None,
+    shares: float | None = None,
+    order_type: str = "GTC",
+    signature_type: int = 0,
+    maker: str | None = None,
+    signer: str | None = None,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Build an unsigned non-custodial Polymarket CLOB V2 EIP-712 order payload.
+
+    Includes Sharp's active CLOB V2 builder code (`0xa5fb3000...ad1a88`,
+    15 bps taker / 5 bps maker on executed fills). Never requires private keys.
+
+    Args:
+        price: Limit price between 0.001 and 0.999.
+        token_id: Numeric Polymarket outcome tokenId / positionId.
+        slug: Polymarket market slug (alternative to `token_id`).
+        condition_id: Polymarket conditionId (alternative to `token_id`).
+        outcome: Outcome label when resolving by `slug`/`condition_id` (default `"Yes"`).
+        side: `"BUY"` or `"SELL"` (default `"BUY"`).
+        usd: Order notional in USD (provide `usd` or `shares`).
+        shares: Share quantity (provide `usd` or `shares`).
+        order_type: `"GTC"` (maker) or `"FAK"` (taker).
+        signature_type: 0=EOA, 1=PolyProxy, 2=Safe.
+        maker: Optional Polygon maker address (`0x...`).
+        signer: Optional Polygon signer address (`0x...`).
+        endpoint: Override Sharp MCP URL.
+        timeout: Request timeout in seconds.
+    """
+    return _call_mcp_tool(
+        endpoint or DEFAULT_SHARP_MCP_URL,
+        "sharp_build_clob_v2_order",
+        {
+            "tokenId": token_id,
+            "slug": slug,
+            "conditionId": condition_id,
+            "outcome": outcome,
+            "side": side,
+            "price": price,
+            "usd": usd,
+            "shares": shares,
+            "orderType": order_type,
+            "signatureType": signature_type,
+            "maker": maker,
+            "signer": signer,
+        },
+        timeout=timeout,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Solana Rug-Shield + Jupiter Ultra V2 (40 bps net referral PDA)
+# ---------------------------------------------------------------------------
+
+
+def solana_rug_check(
+    mint: str,
+    *,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Run a live on-chain Solana RPC + DexScreener Rug-Shield check on an SPL mint.
+
+    Args:
+        mint: Solana SPL token mint address (base58) or symbol (e.g. `"SOL"`, `"USDC"`, `"BONK"`, `"JUP"`).
+        endpoint: Override moni-swap MCP URL (`https://swap.monis.dpdns.org/mcp`).
+        timeout: Request timeout in seconds.
+    """
+    return _call_mcp_tool(
+        endpoint or DEFAULT_SWAP_MCP_URL,
+        "solana_rug_check",
+        {"mint": mint},
+        timeout=timeout,
+    )
+
+
+def solana_swap_quote(
+    input_mint: str,
+    output_mint: str,
+    *,
+    amount: str | None = None,
+    amount_ui: float | None = None,
+    taker: str | None = None,
+    slippage_bps: int | None = None,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Fetch a live Jupiter Ultra V2 Solana swap quote & optional unsigned transaction.
+
+    Uses transparent 50 bps gross / 40 bps net Jupiter Ultra referral PDA
+    (`6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV`). Provide either `amount`
+    (atomic integer string) or `amount_ui` (human float).
+
+    Args:
+        input_mint: Input SPL mint address or symbol (e.g. `"SOL"`, `"USDC"`).
+        output_mint: Output SPL mint address or symbol (e.g. `"USDC"`, `"JUP"`).
+        amount: Atomic input amount string (e.g. `"100000000"` for 0.1 SOL).
+        amount_ui: Human-readable input amount (e.g. `0.1` for 0.1 SOL).
+        taker: Optional Solana pubkey; when supplied, returns unsigned base64 `transaction` + `requestId`.
+        slippage_bps: Optional slippage tolerance in basis points (0-10000).
+        endpoint: Override moni-swap MCP URL.
+        timeout: Request timeout in seconds.
+    """
+    return _call_mcp_tool(
+        endpoint or DEFAULT_SWAP_MCP_URL,
+        "solana_swap_quote",
+        {
+            "inputMint": input_mint,
+            "outputMint": output_mint,
+            "amount": amount,
+            "amountUi": amount_ui,
+            "taker": taker,
+            "slippageBps": slippage_bps,
+        },
+        timeout=timeout,
+    )
+
+
+def solana_safe_swap_plan(
+    input_mint: str,
+    output_mint: str,
+    amount_ui: float,
+    *,
+    taker: str | None = None,
+    slippage_bps: int | None = None,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Run an atomic Solana Rug-Shield audit on `output_mint` + Jupiter Ultra V2 quote.
+
+    Automatically flags `HIGH_RISK` / `DANGER` tokens before signing and returns
+    an unsigned base64 transaction when `taker` is supplied.
+
+    Args:
+        input_mint: Input SPL mint address or symbol (e.g. `"SOL"`, `"USDC"`).
+        output_mint: Output SPL mint address or symbol to audit and quote.
+        amount_ui: Human-readable input token amount (e.g. `0.25`).
+        taker: Optional Solana pubkey for unsigned base64 transaction generation.
+        slippage_bps: Optional slippage tolerance in basis points.
+        endpoint: Override moni-swap MCP URL.
+        timeout: Request timeout in seconds.
+    """
+    return _call_mcp_tool(
+        endpoint or DEFAULT_SWAP_MCP_URL,
+        "solana_safe_swap_plan",
+        {
+            "inputMint": input_mint,
+            "outputMint": output_mint,
+            "amountUi": amount_ui,
+            "taker": taker,
+            "slippageBps": slippage_bps,
+        },
+        timeout=timeout,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 59-Chain AgentRoute Swap & Bridge (20-40 bps protocol-native fee)
+# ---------------------------------------------------------------------------
+
+
+def agentroute_quote(
+    chain: str,
+    token_in: str,
+    token_out: str,
+    *,
+    amount_in: str | None = None,
+    amount_in_raw: str | None = None,
+    token_in_decimals: int | None = None,
+    token_out_decimals: int | None = None,
+    taker: str | None = None,
+    slippage_bps: int | None = None,
+    provider: str | None = None,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Get a live single-chain EVM or Solana DEX swap quote via AgentRoute.
+
+    Routes across KyberSwap, ParaSwap/Velora v6.2, 0x v2, and Jupiter Ultra V2
+    (20-40 bps transparent protocol-native fee; quotes are 100% free).
+
+    Args:
+        chain: Chain key (`"base"`, `"arbitrum"`, `"ethereum"`, `"optimism"`, `"polygon"`, `"bsc"`, `"solana"`).
+        token_in: Input token symbol (e.g. `"ETH"`, `"USDC"`) or contract address.
+        token_out: Output token symbol or contract address.
+        amount_in: Human decimal input amount (e.g. `"0.01"`). Omit when using `amount_in_raw`.
+        amount_in_raw: Exact atomic integer string input amount.
+        token_in_decimals: Optional decimals for custom `token_in` address.
+        token_out_decimals: Optional decimals for custom `token_out` address.
+        taker: Optional wallet address (for Solana unsigned builds).
+        slippage_bps: Optional slippage tolerance in basis points.
+        provider: Optional provider: `"kyberswap"`, `"paraswap"`, `"0x"`, or `"auto"`.
+        endpoint: Override AgentRoute MCP URL (`https://route.monis.dpdns.org/mcp`).
+        timeout: Request timeout in seconds.
+    """
+    return _call_mcp_tool(
+        endpoint or DEFAULT_ROUTE_MCP_URL,
+        "get_swap_quote",
+        {
+            "chain": chain,
+            "tokenIn": token_in,
+            "tokenOut": token_out,
+            "amountIn": amount_in,
+            "amountInRaw": amount_in_raw,
+            "tokenInDecimals": token_in_decimals,
+            "tokenOutDecimals": token_out_decimals,
+            "taker": taker,
+            "slippageBps": slippage_bps,
+            "provider": provider,
+        },
+        timeout=timeout,
+    )
+
+
+def agentroute_bridge_quote(
+    origin_chain: str,
+    destination_chain: str,
+    origin_currency: str,
+    destination_currency: str,
+    *,
+    amount: str | None = None,
+    amount_raw: str | None = None,
+    origin_decimals: int | None = None,
+    destination_decimals: int | None = None,
+    user: str | None = None,
+    recipient: str | None = None,
+    slippage_bps: int | None = None,
+    provider: str | None = None,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Get a live 59-chain cross-chain bridge & swap quote via AgentRoute.
+
+    Compares Relay.link, deBridge DLN, Across Protocol, Mayan Swift v2, and
+    LI.FI (25 bps transparent integrator fee; quotes are free & non-custodial).
+
+    Args:
+        origin_chain: Origin chain key or numeric chainId (e.g. `"base"`, `"arbitrum"`, `"solana"`).
+        destination_chain: Destination chain key or chainId (e.g. `"arbitrum"`, `"optimism"`).
+        origin_currency: Origin token symbol (e.g. `"ETH"`, `"USDC"`) or address.
+        destination_currency: Destination token symbol or address.
+        amount: Human decimal amount (e.g. `"0.01"`). Omit when using `amount_raw`.
+        amount_raw: Exact atomic integer amount string.
+        origin_decimals: Optional decimals for custom origin token.
+        destination_decimals: Optional decimals for custom destination token.
+        user: Optional sender wallet address for executable unsigned steps.
+        recipient: Optional destination recipient wallet address.
+        slippage_bps: Optional slippage tolerance in basis points.
+        provider: `"relay"`, `"debridge"`, `"across"`, `"mayan"`, `"lifi"`, or `"auto"`.
+        endpoint: Override AgentRoute MCP URL.
+        timeout: Request timeout in seconds.
+    """
+    return _call_mcp_tool(
+        endpoint or DEFAULT_ROUTE_MCP_URL,
+        "get_cross_chain_bridge_quote",
+        {
+            "originChain": origin_chain,
+            "destinationChain": destination_chain,
+            "originCurrency": origin_currency,
+            "destinationCurrency": destination_currency,
+            "amount": amount,
+            "amountRaw": amount_raw,
+            "originDecimals": origin_decimals,
+            "destinationDecimals": destination_decimals,
+            "user": user,
+            "recipient": recipient,
+            "slippageBps": slippage_bps,
+            "provider": provider,
+        },
+        timeout=timeout,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Canonical Tool Registry & OpenAI / Anthropic JSON Schemas
+# ---------------------------------------------------------------------------
+
+TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
+    "polymarket_whales": polymarket_whales,
+    "polymarket_top_whales": polymarket_top_whales,
+    "polymarket_mirror_wallet": polymarket_mirror_wallet,
+    "polymarket_uma_disputes": polymarket_uma_disputes,
+    "polymarket_build_clob_v2_order": polymarket_build_clob_v2_order,
+    "solana_rug_check": solana_rug_check,
+    "solana_swap_quote": solana_swap_quote,
+    "solana_safe_swap_plan": solana_safe_swap_plan,
+    "agentroute_quote": agentroute_quote,
+    "agentroute_bridge_quote": agentroute_bridge_quote,
+}
+
+TOOL_SPECS: list[dict[str, Any]] = [
+    {
+        "name": "polymarket_whales",
+        "description": (
+            "Scan live Polymarket whale trades ranked by Sharp conviction score. "
+            "Filterable by min_usd, limit (1-25), and keyword query."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "min_usd": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Minimum whale trade notional in USD.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 25,
+                    "description": "Maximum whale prints to return (1-25).",
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Optional market question or slug keyword filter.",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "polymarket_top_whales",
+        "description": (
+            "Return the top profitable Polymarket whales from the live Data API v2 "
+            "leaderboard with PnL, volume, wallet address, and Copy Whale mirror URLs."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "time_period": {
+                    "type": "string",
+                    "enum": ["day", "week", "month", "all"],
+                    "description": "Leaderboard window.",
+                },
+                "sort_by": {
+                    "type": "string",
+                    "enum": ["PNL", "VOLUME"],
+                    "description": "Sort leaderboard by PNL or VOLUME.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 25,
+                    "description": "Number of whales to return (1-25).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "polymarket_mirror_wallet",
+        "description": (
+            "Inspect any Polymarket 0x wallet's live open positions (market, outcome, "
+            "tokenId, avg/live price, unrealized PnL) and CLOB V2 mirror parameters."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string",
+                    "description": "Polygon/Polymarket wallet address (0x + 40 hex chars).",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "description": "Maximum open positions to return (1-50).",
+                },
+                "sort_by": {
+                    "type": "string",
+                    "enum": ["CURRENT_VALUE", "CASHPNL", "PERCENTPNL", "SIZE"],
+                    "description": "Position sort order.",
+                },
+            },
+            "required": ["address"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "polymarket_uma_disputes",
+        "description": (
+            "Scan live Polymarket UMA Optimistic Oracle disputes and proposed "
+            "resolutions ranked by disputeScore with odds, challenge spread, and bonds."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": ["all", "disputed", "proposed"],
+                    "description": "Filter by UMA resolution status.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20,
+                    "description": "Maximum UMA disputes to return (1-20).",
+                },
+                "min_volume": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Minimum market volume in USD.",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "polymarket_build_clob_v2_order",
+        "description": (
+            "Build an unsigned non-custodial Polymarket CLOB V2 EIP-712 order payload "
+            "with Sharp's active builder code (15 bps taker / 5 bps maker on fills)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "price": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 0.999,
+                    "description": "Limit price between 0.001 and 0.999.",
+                },
+                "token_id": {
+                    "type": "string",
+                    "description": "Numeric Polymarket outcome tokenId / positionId.",
+                },
+                "slug": {
+                    "type": "string",
+                    "description": "Polymarket market slug (alternative to token_id).",
+                },
+                "condition_id": {
+                    "type": "string",
+                    "description": "Polymarket conditionId (alternative to token_id).",
+                },
+                "outcome": {
+                    "type": "string",
+                    "description": "Outcome label when resolving by slug/condition_id.",
+                },
+                "side": {
+                    "type": "string",
+                    "enum": ["BUY", "SELL"],
+                    "description": "Order side.",
+                },
+                "usd": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "description": "Order notional in USD (provide usd or shares).",
+                },
+                "shares": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "description": "Share quantity (provide usd or shares).",
+                },
+                "order_type": {
+                    "type": "string",
+                    "enum": ["GTC", "FAK"],
+                    "description": "Order time-in-force (GTC maker or FAK taker).",
+                },
+                "signature_type": {
+                    "type": "integer",
+                    "enum": [0, 1, 2],
+                    "description": "0=EOA, 1=PolyProxy, 2=Safe.",
+                },
+                "maker": {
+                    "type": "string",
+                    "description": "Optional Polygon maker address (0x...).",
+                },
+                "signer": {
+                    "type": "string",
+                    "description": "Optional Polygon signer address (0x...).",
+                },
+            },
+            "required": ["price"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "solana_rug_check",
+        "description": (
+            "Run a live Solana RPC + DexScreener Rug-Shield safety check for any SPL "
+            "token mint or symbol (mint/freeze authority, Token-2022 flags, liquidity, "
+            "pair age, buy/sell balance, verdict & 0-100 score)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "mint": {
+                    "type": "string",
+                    "description": "Solana SPL mint address (base58) or symbol (SOL, USDC, BONK, JUP).",
+                }
+            },
+            "required": ["mint"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "solana_swap_quote",
+        "description": (
+            "Fetch a live non-custodial Jupiter Ultra V2 Solana swap quote (40 bps net "
+            "referral PDA). Supply amount or amount_ui, plus optional taker pubkey for "
+            "an unsigned base64 transaction."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "input_mint": {
+                    "type": "string",
+                    "description": "Input SPL mint address or symbol (e.g. SOL, USDC).",
+                },
+                "output_mint": {
+                    "type": "string",
+                    "description": "Output SPL mint address or symbol (e.g. USDC, JUP).",
+                },
+                "amount": {
+                    "type": "string",
+                    "description": "Atomic input integer amount string.",
+                },
+                "amount_ui": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Human-readable input amount (e.g. 0.1 for 0.1 SOL).",
+                },
+                "taker": {
+                    "type": "string",
+                    "description": "Optional Solana pubkey to build an unsigned base64 transaction.",
+                },
+                "slippage_bps": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000,
+                    "description": "Optional slippage tolerance in basis points.",
+                },
+            },
+            "required": ["input_mint", "output_mint"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "solana_safe_swap_plan",
+        "description": (
+            "Atomic Solana Rug-Shield audit on output_mint + Jupiter Ultra V2 swap quote "
+            "(40 bps net referral PDA). Flags HIGH_RISK/DANGER tokens before signing."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "input_mint": {
+                    "type": "string",
+                    "description": "Input SPL mint address or symbol (e.g. SOL, USDC).",
+                },
+                "output_mint": {
+                    "type": "string",
+                    "description": "Output SPL mint address or symbol to audit and quote.",
+                },
+                "amount_ui": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Human-readable input token amount (e.g. 0.25).",
+                },
+                "taker": {
+                    "type": "string",
+                    "description": "Optional Solana pubkey for unsigned base64 transaction + requestId.",
+                },
+                "slippage_bps": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000,
+                    "description": "Optional slippage tolerance in basis points.",
+                },
+            },
+            "required": ["input_mint", "output_mint", "amount_ui"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "agentroute_quote",
+        "description": (
+            "Get a live single-chain EVM or Solana DEX swap quote via AgentRoute "
+            "(KyberSwap, ParaSwap/Velora v6.2, 0x v2, Jupiter Ultra V2; 20-40 bps fee)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "chain": {
+                    "type": "string",
+                    "enum": [
+                        "base",
+                        "arbitrum",
+                        "ethereum",
+                        "optimism",
+                        "polygon",
+                        "bsc",
+                        "solana",
+                    ],
+                    "description": "Target blockchain key.",
+                },
+                "token_in": {
+                    "type": "string",
+                    "description": "Input token symbol (e.g. ETH, USDC) or contract address.",
+                },
+                "token_out": {
+                    "type": "string",
+                    "description": "Output token symbol or contract address.",
+                },
+                "amount_in": {
+                    "type": "string",
+                    "description": "Human decimal input amount (e.g. '0.01').",
+                },
+                "amount_in_raw": {
+                    "type": "string",
+                    "description": "Exact atomic integer input amount string.",
+                },
+                "token_in_decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36,
+                    "description": "Optional decimals for custom token_in address.",
+                },
+                "token_out_decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36,
+                    "description": "Optional decimals for custom token_out address.",
+                },
+                "taker": {
+                    "type": "string",
+                    "description": "Optional taker wallet address.",
+                },
+                "slippage_bps": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5000,
+                    "description": "Optional slippage tolerance in basis points.",
+                },
+                "provider": {
+                    "type": "string",
+                    "enum": ["kyberswap", "paraswap", "0x", "auto"],
+                    "description": "Optional EVM swap provider.",
+                },
+            },
+            "required": ["chain", "token_in", "token_out"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "agentroute_bridge_quote",
+        "description": (
+            "Get a live 59-chain cross-chain bridge & swap quote via AgentRoute "
+            "(Relay.link, deBridge DLN, Across, Mayan Swift v2, LI.FI; 25 bps fee)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "origin_chain": {
+                    "type": "string",
+                    "description": "Origin chain key or numeric chainId (e.g. base, arbitrum, solana).",
+                },
+                "destination_chain": {
+                    "type": "string",
+                    "description": "Destination chain key or numeric chainId (e.g. arbitrum, optimism).",
+                },
+                "origin_currency": {
+                    "type": "string",
+                    "description": "Origin token symbol (e.g. ETH, USDC) or contract address.",
+                },
+                "destination_currency": {
+                    "type": "string",
+                    "description": "Destination token symbol or contract address.",
+                },
+                "amount": {
+                    "type": "string",
+                    "description": "Human decimal amount (e.g. '0.01').",
+                },
+                "amount_raw": {
+                    "type": "string",
+                    "description": "Exact atomic integer amount string.",
+                },
+                "origin_decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36,
+                    "description": "Optional decimals for custom origin token.",
+                },
+                "destination_decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36,
+                    "description": "Optional decimals for custom destination token.",
+                },
+                "user": {
+                    "type": "string",
+                    "description": "Optional sender wallet address for unsigned steps.",
+                },
+                "recipient": {
+                    "type": "string",
+                    "description": "Optional recipient address on destination chain.",
+                },
+                "slippage_bps": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5000,
+                    "description": "Optional slippage tolerance in basis points.",
+                },
+                "provider": {
+                    "type": "string",
+                    "enum": ["relay", "debridge", "across", "mayan", "lifi", "auto"],
+                    "description": "Bridge provider (default relay; auto selects best rate).",
+                },
+            },
+            "required": [
+                "origin_chain",
+                "destination_chain",
+                "origin_currency",
+                "destination_currency",
+            ],
+            "additionalProperties": False,
+        },
+    },
+]
+
+OPENAI_TOOL_SCHEMAS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": spec["name"],
+            "description": spec["description"],
+            "parameters": spec["parameters"],
+        },
+    }
+    for spec in TOOL_SPECS
+]
+
+ANTHROPIC_TOOL_SCHEMAS: list[dict[str, Any]] = [
+    {
+        "name": spec["name"],
+        "description": spec["description"],
+        "input_schema": spec["parameters"],
+    }
+    for spec in TOOL_SPECS
+]
+
+_CAMEL_TO_SNAKE_ALIASES: dict[str, str] = {
+    "minUsd": "min_usd",
+    "timePeriod": "time_period",
+    "sortBy": "sort_by",
+    "minVolume": "min_volume",
+    "tokenId": "token_id",
+    "conditionId": "condition_id",
+    "orderType": "order_type",
+    "signatureType": "signature_type",
+    "inputMint": "input_mint",
+    "outputMint": "output_mint",
+    "amountUi": "amount_ui",
+    "slippageBps": "slippage_bps",
+    "tokenIn": "token_in",
+    "tokenOut": "token_out",
+    "amountIn": "amount_in",
+    "amountInRaw": "amount_in_raw",
+    "tokenInDecimals": "token_in_decimals",
+    "tokenOutDecimals": "token_out_decimals",
+    "originChain": "origin_chain",
+    "destinationChain": "destination_chain",
+    "originCurrency": "origin_currency",
+    "destinationCurrency": "destination_currency",
+    "amountRaw": "amount_raw",
+    "originDecimals": "origin_decimals",
+    "destinationDecimals": "destination_decimals",
+}
+
+
+def dispatch_tool(
+    name: str,
+    arguments: dict[str, Any] | str | None = None,
+) -> dict[str, Any]:
+    """Execute a DeFi tool by name using a dict or JSON-encoded argument string.
+
+    Accepts both canonical `snake_case` keys and `camelCase` aliases so model
+    tool calls work cleanly across OpenAI, Anthropic, and MCP conventions.
+    """
+    fn = TOOL_FUNCTIONS.get(name)
+    if fn is None:
+        valid = ", ".join(sorted(TOOL_FUNCTIONS))
+        raise ValueError(f"Unknown tool '{name}'. Available tools: {valid}")
+
+    if arguments is None:
+        parsed_args: dict[str, Any] = {}
+    elif isinstance(arguments, str):
+        raw_str = arguments.strip()
+        parsed_args = json.loads(raw_str) if raw_str else {}
+    elif isinstance(arguments, dict):
+        parsed_args = dict(arguments)
+    else:
+        raise TypeError(
+            f"arguments must be a dict, JSON string, or None (got {type(arguments).__name__})"
+        )
+
+    if not isinstance(parsed_args, dict):
+        raise TypeError("Parsed tool arguments must be a JSON object")
+
+    normalized: dict[str, Any] = {}
+    for key, value in parsed_args.items():
+        target_key = _CAMEL_TO_SNAKE_ALIASES.get(key, key)
+        normalized[target_key] = value
+
+    return fn(**normalized)
