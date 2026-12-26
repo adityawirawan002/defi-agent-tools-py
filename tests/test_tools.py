@@ -13,6 +13,7 @@ from unittest import mock
 import defi_agent_tools as dat
 from defi_agent_tools import (
     ANTHROPIC_TOOL_SCHEMAS,
+    DEFAULT_FEED_URLS,
     OPENAI_TOOL_SCHEMAS,
     POLYMARKET_BUILDER_CODE,
     SOLANA_REFERRAL_ACCOUNT,
@@ -21,10 +22,13 @@ from defi_agent_tools import (
     DeFiToolError,
     agentroute_bridge_quote,
     agentroute_quote,
+    as_autogen_tools,
     as_crewai_tools,
     as_langchain_tools,
     as_openai_tools,
     dispatch_tool,
+    get_live_defi_feed,
+    get_solana_verified_tokens,
     perp_funding_arb,
     polymarket_build_clob_v2_order,
     polymarket_kalshi_arb,
@@ -54,6 +58,8 @@ EXPECTED_TOOLS = {
     "polymarket_perps_funding",
     "perp_funding_arb",
     "polymarket_kalshi_arb",
+    "get_live_defi_feed",
+    "get_solana_verified_tokens",
 }
 
 
@@ -73,11 +79,13 @@ class _FakeHTTPResponse:
 
 
 class SchemaAndDispatchTests(unittest.TestCase):
-    def test_all_thirteen_tools_registered_and_schemas_valid(self) -> None:
+    def test_all_fifteen_tools_registered_and_schemas_valid(self) -> None:
+        self.assertEqual(dat.__version__, "0.4.0")
+        self.assertEqual(len(DEFAULT_FEED_URLS), 6)
         self.assertEqual(set(TOOL_FUNCTIONS.keys()), EXPECTED_TOOLS)
-        self.assertEqual(len(TOOL_SPECS), 13)
-        self.assertEqual(len(OPENAI_TOOL_SCHEMAS), 13)
-        self.assertEqual(len(ANTHROPIC_TOOL_SCHEMAS), 13)
+        self.assertEqual(len(TOOL_SPECS), 15)
+        self.assertEqual(len(OPENAI_TOOL_SCHEMAS), 15)
+        self.assertEqual(len(ANTHROPIC_TOOL_SCHEMAS), 15)
 
         openai_names = set()
         for schema in OPENAI_TOOL_SCHEMAS:
@@ -183,6 +191,110 @@ class SchemaAndDispatchTests(unittest.TestCase):
                 solana_rug_check("invalid-mint")
         self.assertIn("Invalid mint address", str(ctx.exception))
 
+    def test_live_defi_feed_and_solana_verified_tokens_offline(self) -> None:
+        mock_swap_feed = {
+            "version": "https://jsonfeed.org/version/1.1",
+            "title": "moni swap — Curated Verified Solana SPL Tokens",
+            "home_page_url": "https://swap.monis.dpdns.org/",
+            "feed_url": "https://swap.monis.dpdns.org/feed.json",
+            "items": [
+                {
+                    "id": "https://swap.monis.dpdns.org/token/So11111111111111111111111111111111111111112",
+                    "url": "https://swap.monis.dpdns.org/token/So11111111111111111111111111111111111111112",
+                    "title": "SOL (Solana) — Solana Pre-Swap Rug-Shield & Jupiter Ultra V2",
+                    "content_text": "SOL blue chip",
+                    "date_published": "2026-12-26T00:00:00.000Z",
+                    "tags": ["solana", "sol", "blue-chip"],
+                    "_moni": {
+                        "symbol": "SOL",
+                        "name": "Solana",
+                        "mint": "So11111111111111111111111111111111111111112",
+                        "decimals": 9,
+                        "blueChip": True,
+                        "nonCustodial": True,
+                        "feeBps": 50,
+                    },
+                },
+                {
+                    "id": "https://swap.monis.dpdns.org/token/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+                    "url": "https://swap.monis.dpdns.org/token/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+                    "title": "JUP (Jupiter) — Solana Pre-Swap Rug-Shield & Jupiter Ultra V2",
+                    "content_text": "JUP verified shield",
+                    "date_published": "2026-12-26T00:00:00.000Z",
+                    "tags": ["solana", "jup"],
+                    "_moni": {
+                        "symbol": "JUP",
+                        "name": "Jupiter",
+                        "mint": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+                        "decimals": 6,
+                        "blueChip": False,
+                        "nonCustodial": True,
+                        "feeBps": 50,
+                    },
+                },
+            ],
+        }
+        mock_sharp_feed = {
+            "version": "https://jsonfeed.org/version/1.1",
+            "title": "Sharp Live Feed",
+            "home_page_url": "https://sharp.monis.dpdns.org/",
+            "feed_url": "https://sharp.monis.dpdns.org/feed.json",
+            "items": [
+                {
+                    "id": "sharp:1",
+                    "title": "Whale BUY",
+                    "url": "https://sharp.monis.dpdns.org/whale/0x1",
+                    "summary": "Summary fallback",
+                    "date_published": "2026-12-26T00:00:00.000Z",
+                    "tags": ["polymarket", "whales"],
+                },
+                {
+                    "id": "sharp:2",
+                    "title": "Whale SELL",
+                    "url": "https://sharp.monis.dpdns.org/whale/0x2",
+                    "content_text": "Direct content",
+                    "date_published": "2026-12-26T00:01:00.000Z",
+                    "tags": ["polymarket"],
+                },
+            ],
+        }
+
+        def fake_urlopen(req, timeout=25.0):
+            if req.full_url == DEFAULT_FEED_URLS["swap"]:
+                return _FakeHTTPResponse(mock_swap_feed)
+            return _FakeHTTPResponse(mock_sharp_feed)
+
+        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            feed = get_live_defi_feed(source="sharp", limit=1)
+            self.assertTrue(feed["ok"])
+            self.assertEqual(feed["title"], "Sharp Live Feed")
+            self.assertEqual(feed["home_page_url"], "https://sharp.monis.dpdns.org/")
+            self.assertEqual(feed["feed_url"], DEFAULT_FEED_URLS["sharp"])
+            self.assertEqual(feed["item_count"], 1)
+            self.assertEqual(feed["items"][0]["content_text"], "Summary fallback")
+
+            via_dispatch = dispatch_tool("getLiveDefiFeed", '{"source": "swap", "limit": 2}')
+            self.assertEqual(via_dispatch["item_count"], 2)
+
+            jup = get_solana_verified_tokens(symbol="jup")
+            self.assertTrue(jup["ok"])
+            self.assertEqual(jup["token_count"], 1)
+            self.assertEqual(jup["tokens"][0]["symbol"], "JUP")
+            self.assertEqual(jup["tokens"][0]["safety_verdict"], "VERIFIED_LIVE_SHIELD")
+            self.assertEqual(
+                jup["tokens"][0]["execution_url"],
+                "https://swap.monis.dpdns.org/token/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+            )
+
+            sol = dispatch_tool("getSolanaVerifiedTokens", {"symbol": "SOL"})
+            self.assertEqual(sol["token_count"], 1)
+            self.assertEqual(sol["tokens"][0]["safety_verdict"], "BLUE_CHIP_VERIFIED")
+
+            with self.assertRaises(ValueError):
+                get_live_defi_feed(source="unknown_feed")
+            with self.assertRaises(ValueError):
+                get_live_defi_feed(source="sharp", limit=0)
+
 
 class AdapterTests(unittest.TestCase):
     def test_missing_frameworks_raise_helpful_import_error(self) -> None:
@@ -194,6 +306,10 @@ class AdapterTests(unittest.TestCase):
             "langchain.tools": None,
             "crewai": None,
             "crewai.tools": None,
+            "autogen_core": None,
+            "autogen_core.tools": None,
+            "autogen": None,
+            "autogen.tools": None,
         }
         with mock.patch.dict(sys.modules, blocked):
             with self.assertRaises(ImportError) as oi:
@@ -208,6 +324,10 @@ class AdapterTests(unittest.TestCase):
             with self.assertRaises(ImportError) as cr:
                 as_crewai_tools()
             self.assertIn("crewai", str(cr.exception))
+
+            with self.assertRaises(ImportError) as ag:
+                as_autogen_tools()
+            self.assertIn("autogen-core", str(ag.exception))
 
     def test_adapters_wrap_tools_when_frameworks_present(self) -> None:
         # Stub OpenAI Agents SDK
@@ -235,6 +355,18 @@ class AdapterTests(unittest.TestCase):
         fake_crew_tools = types.ModuleType("crewai.tools")
         fake_crew_tools.tool = lambda name: (lambda fn: {"sdk": "crewai", "name": name, "fn": fn})
 
+        # Stub autogen_core.tools
+        fake_ag_pkg = types.ModuleType("autogen_core")
+        fake_ag_tools = types.ModuleType("autogen_core.tools")
+
+        class FakeFunctionTool:
+            def __init__(self, func, description="", name=""):
+                self.func = func
+                self.description = description
+                self.name = name or func.__name__
+
+        fake_ag_tools.FunctionTool = FakeFunctionTool
+
         with mock.patch.dict(
             sys.modules,
             {
@@ -243,18 +375,26 @@ class AdapterTests(unittest.TestCase):
                 "langchain_core.tools": fake_lc_tools,
                 "crewai": fake_crew_pkg,
                 "crewai.tools": fake_crew_tools,
+                "autogen_core": fake_ag_pkg,
+                "autogen_core.tools": fake_ag_tools,
             },
         ):
             oa = as_openai_tools(["polymarket_whales", "solana_rug_check"])
             self.assertEqual([t["name"] for t in oa], ["polymarket_whales", "solana_rug_check"])
+            oa_all = as_openai_tools()
+            self.assertEqual(len(oa_all), 15)
 
             lc = as_langchain_tools()
-            self.assertEqual(len(lc), 13)
+            self.assertEqual(len(lc), 15)
             self.assertEqual({t.name for t in lc}, EXPECTED_TOOLS)
 
-            cr = as_crewai_tools(["agentroute_quote"])
-            self.assertEqual(len(cr), 1)
-            self.assertEqual(cr[0]["name"], "agentroute_quote")
+            cr = as_crewai_tools()
+            self.assertEqual(len(cr), 15)
+            self.assertEqual({t["name"] for t in cr}, EXPECTED_TOOLS)
+
+            ag = as_autogen_tools()
+            self.assertEqual(len(ag), 15)
+            self.assertEqual({t.name for t in ag}, EXPECTED_TOOLS)
 
     def test_adapter_rejects_unknown_tool_name(self) -> None:
         fake_agents = types.ModuleType("agents")
@@ -363,6 +503,37 @@ class LiveSmokeTests(unittest.TestCase):
         self.assertTrue(spreads.get("ok"), f"CrossArb failed: {spreads}")
         self.assertEqual(spreads.get("service"), "crossarb")
         self.assertTrue(spreads.get("opportunities"))
+
+    def test_live_json_feeds_and_solana_verified_tokens(self) -> None:
+        sharp = get_live_defi_feed(source="sharp", limit=5)
+        self.assertTrue(sharp.get("ok"))
+        self.assertEqual(sharp.get("feed_url"), DEFAULT_FEED_URLS["sharp"])
+        self.assertGreater(sharp.get("item_count", 0), 0)
+        self.assertLessEqual(sharp.get("item_count", 0), 5)
+        self.assertTrue(sharp["items"][0]["id"] and sharp["items"][0]["title"])
+
+        swap_feed = get_live_defi_feed(source="swap", limit=4)
+        self.assertTrue(swap_feed.get("ok"))
+        self.assertEqual(swap_feed.get("item_count"), 4)
+
+        tokens = get_solana_verified_tokens(limit=10)
+        self.assertTrue(tokens.get("ok"))
+        self.assertGreaterEqual(tokens.get("total_verified", 0), 40)
+        self.assertEqual(tokens.get("token_count"), 10)
+        first = tokens["tokens"][0]
+        self.assertIn(first["safety_verdict"], {"BLUE_CHIP_VERIFIED", "VERIFIED_LIVE_SHIELD"})
+        self.assertEqual(
+            first["execution_url"], f"https://swap.monis.dpdns.org/token/{first['mint']}"
+        )
+
+        jup = dispatch_tool("get_solana_verified_tokens", {"symbol": "JUP"})
+        self.assertTrue(jup.get("ok"))
+        self.assertEqual(jup.get("token_count"), 1)
+        self.assertEqual(jup["tokens"][0]["symbol"], "JUP")
+        self.assertEqual(
+            jup["tokens"][0]["execution_url"],
+            "https://swap.monis.dpdns.org/token/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+        )
 
 
 if __name__ == "__main__":

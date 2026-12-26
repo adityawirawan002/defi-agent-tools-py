@@ -1,20 +1,27 @@
 """Zero-dependency Python DeFi toolpack for AI agents.
 
-Exposes 13 typed, non-custodial functions covering:
+Exposes 15 typed, non-custodial functions covering:
 - Polymarket CLOB V2 whale radar, leaderboard, wallet mirror, UMA disputes & unsigned order building
 - Polymarket Perps (89 markets) funding/OI & 8-venue perpetual funding-rate arbitrage
 - Polymarket vs Kalshi (+ Limitless Base) cross-venue arbitrage & spread divergence scanning
-- Solana Rug-Shield pre-trade safety checks & Jupiter Ultra V2 swap quotes/plans
+- Solana verified token directory, Rug-Shield pre-trade safety checks & Jupiter Ultra V2 swap quotes/plans
 - 59-chain AgentRoute EVM/Solana DEX swaps & cross-chain bridge quotes
+- 6x live JSON Feed 1.1 syndication across Sharp, FundingRadar, CrossArb, LoopGuard, MoniSwap & AgentRoute
 
 Includes OpenAI & Anthropic JSON schemas, a universal `dispatch_tool()` router,
-and lazy optional adapters for OpenAI Agents SDK, LangChain, and CrewAI.
+and lazy optional adapters for OpenAI Agents SDK, LangChain, CrewAI, and AutoGen.
 """
 
-from .adapters import as_crewai_tools, as_langchain_tools, as_openai_tools
+from .adapters import (
+    as_autogen_tools,
+    as_crewai_tools,
+    as_langchain_tools,
+    as_openai_tools,
+)
 from .tools import (
     ANTHROPIC_TOOL_SCHEMAS,
     DEFAULT_ARB_API_URL,
+    DEFAULT_FEED_URLS,
     DEFAULT_FUNDING_API_URL,
     DEFAULT_ROUTE_MCP_URL,
     DEFAULT_SHARP_MCP_URL,
@@ -29,6 +36,8 @@ from .tools import (
     agentroute_bridge_quote,
     agentroute_quote,
     dispatch_tool,
+    get_live_defi_feed,
+    get_solana_verified_tokens,
     perp_funding_arb,
     polymarket_build_clob_v2_order,
     polymarket_kalshi_arb,
@@ -42,7 +51,7 @@ from .tools import (
     solana_swap_quote,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "__version__",
@@ -53,6 +62,7 @@ __all__ = [
     "DEFAULT_ROUTE_MCP_URL",
     "DEFAULT_FUNDING_API_URL",
     "DEFAULT_ARB_API_URL",
+    "DEFAULT_FEED_URLS",
     "POLYMARKET_BUILDER_CODE",
     "SOLANA_REFERRAL_ACCOUNT",
     "polymarket_whales",
@@ -68,6 +78,8 @@ __all__ = [
     "polymarket_perps_funding",
     "perp_funding_arb",
     "polymarket_kalshi_arb",
+    "get_live_defi_feed",
+    "get_solana_verified_tokens",
     "TOOL_FUNCTIONS",
     "TOOL_SPECS",
     "OPENAI_TOOL_SCHEMAS",
@@ -76,4 +88,5 @@ __all__ = [
     "as_openai_tools",
     "as_langchain_tools",
     "as_crewai_tools",
+    "as_autogen_tools",
 ]

@@ -1,15 +1,16 @@
 # `defi-agent-tools-py`
 
-Zero-dependency Python 3.10+ AI-agent toolpack for **non-custodial DeFi & prediction market execution** across **OpenAI Agents SDK**, **LangChain**, **CrewAI**, **Anthropic Claude**, and raw function calling.
+Zero-dependency Python 3.9+ AI-agent toolpack for **non-custodial DeFi & prediction market execution** across **OpenAI Agents SDK**, **LangChain**, **CrewAI**, **AutoGen**, **Anthropic Claude**, and raw function calling.
 
 - **Zero mandatory dependencies** — pure Python standard library (`urllib` + `json`).
 - **Zero API keys, zero KYC, zero custody** — private keys never enter this library or its backing servers.
-- **13 live, typed tools** backed by 5 production Cloudflare Worker MCP & REST rails:
+- **15 live, typed tools** backed by 6 production Cloudflare Worker MCP, REST & JSON Feed 1.1 rails:
   - **Polymarket CLOB V2 (`sharp.monis.dpdns.org`)** — whale prints, top-whales leaderboard, wallet position mirror, UMA Optimistic Oracle disputes, unsigned EIP-712 CLOB V2 order builder.
   - **Polymarket Perps (89 Markets) & 8-Venue FundingRadar (`sharp.monis.dpdns.org/perps` & `funding.monis.dpdns.org`)** — live Polymarket Perpetual 1h funding APR & OI across 89 SSR per-market pages (`pre_ipo` e.g. [OPENAI-USD](https://sharp.monis.dpdns.org/perps/OPENAI-USD), `commodity`/GPU e.g. [H100-USD](https://sharp.monis.dpdns.org/perps/H100-USD), `equity`, `index`, `crypto` e.g. [BTC-USD](https://sharp.monis.dpdns.org/perps/BTC-USD)), plus 8-venue perp funding-rate arbitrage (Hyperliquid, Binance, Bybit, Lighter, dYdX v4, Aster, Gate.io, Polymarket Perps).
   - **Polymarket vs Kalshi CrossArb (`arb.monis.dpdns.org`)** — live cross-venue prediction market arbitrage & spread divergences with exact Kalshi fee net edge.
-  - **Solana Rug-Shield + Jupiter Ultra V2 (`swap.monis.dpdns.org`)** — on-chain SPL/Token-2022 rug check, Jupiter Ultra V2 swap quotes, atomic pre-trade safe swap plans.
+  - **Solana Rug-Shield + Jupiter Ultra V2 (`swap.monis.dpdns.org`)** — on-chain SPL/Token-2022 rug check, curated verified Solana SPL token directory (`get_solana_verified_tokens`), Jupiter Ultra V2 swap quotes, atomic pre-trade safe swap plans.
   - **59-Chain AgentRoute (`route.monis.dpdns.org`)** — multi-DEX EVM/Solana quotes & 59-chain cross-chain bridge quotes (Relay, Across, deBridge DLN, LI.FI, Mayan Swift).
+  - **6× Live JSON Feed 1.1 Syndication (`get_live_defi_feed`)** — unified JSON Feed 1.1 reader for `sharp`, `funding`, `arb`, `yield`, `swap`, and `route`.
 
 ---
 
@@ -25,6 +26,7 @@ Optional framework extras (not required for core usage or raw OpenAI/Anthropic f
 pip install "defi-agent-tools[openai] @ git+https://github.com/adityawirawan002/defi-agent-tools-py.git"
 pip install "defi-agent-tools[langchain] @ git+https://github.com/adityawirawan002/defi-agent-tools-py.git"
 pip install "defi-agent-tools[crewai] @ git+https://github.com/adityawirawan002/defi-agent-tools-py.git"
+pip install "defi-agent-tools[autogen] @ git+https://github.com/adityawirawan002/defi-agent-tools-py.git"
 ```
 
 ---
@@ -39,6 +41,8 @@ from defi_agent_tools import (
     polymarket_perps_funding,
     perp_funding_arb,
     polymarket_kalshi_arb,
+    get_live_defi_feed,
+    get_solana_verified_tokens,
     solana_safe_swap_plan,
     agentroute_bridge_quote,
 )
@@ -48,6 +52,8 @@ perps = polymarket_perps_funding(category="pre_ipo", sort="apr", limit=5)
 openai_perp = polymarket_perps_funding(symbol="OPENAI-USD")
 funding_arbs = perp_funding_arb(dex_only=True, limit=5)
 poly_kalshi = polymarket_kalshi_arb(limit=5)
+sharp_feed = get_live_defi_feed(source="sharp", limit=5)
+jup_token = get_solana_verified_tokens(symbol="JUP")
 sol_plan = solana_safe_swap_plan("SOL", "USDC", amount_ui=0.25)
 bridge = agentroute_bridge_quote(
     "base", "arbitrum", "ETH", "ETH", amount="0.05", provider="auto"
@@ -103,6 +109,18 @@ researcher = Agent(
 )
 ```
 
+### 4b. Microsoft AutoGen
+
+```python
+from defi_agent_tools import as_autogen_tools
+
+tools = as_autogen_tools([
+    "get_live_defi_feed",
+    "get_solana_verified_tokens",
+    "solana_safe_swap_plan",
+])
+```
+
 ### 5. Anthropic Claude & Official MCP Servers
 
 ```python
@@ -130,7 +148,7 @@ Prefer native MCP? Connect directly to our Official MCP Registry servers:
 
 ---
 
-## Tool Catalog (13 Functions)
+## Tool Catalog (15 Functions)
 
 | Function | Backing Rail | Purpose |
 |---|---|---|
@@ -147,6 +165,8 @@ Prefer native MCP? Connect directly to our Official MCP Registry servers:
 | `solana_safe_swap_plan` | moni-swap (`swap.monis.dpdns.org`) | Atomic Rug-Shield check + Jupiter Ultra V2 swap plan |
 | `agentroute_quote` | AgentRoute (`route.monis.dpdns.org`) | Single-chain EVM/Solana DEX quote (KyberSwap, ParaSwap, 0x, Jupiter) |
 | `agentroute_bridge_quote` | AgentRoute (`route.monis.dpdns.org`) | 59-chain cross-chain bridge quote (Relay, Across, deBridge, LI.FI, Mayan) |
+| `get_live_defi_feed` | 6× JSON Feed 1.1 (`{sharp,funding,arb,yield,swap,route}.monis.dpdns.org/feed.json`) | Live JSON Feed 1.1 syndication across all 6 Moni DeFi flagships (`source`, `limit` 1–50) |
+| `get_solana_verified_tokens` | moni-swap (`swap.monis.dpdns.org/feed.json`) | Curated verified Solana SPL tokens with mint address, Rug-Shield safety verdict, and direct `/token/<mint>` execution URL |
 
 ---
 

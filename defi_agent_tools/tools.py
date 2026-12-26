@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -36,13 +37,21 @@ DEFAULT_FUNDING_API_URL = os.environ.get(
 DEFAULT_ARB_API_URL = os.environ.get(
     "ARB_API_URL", "https://arb.monis.dpdns.org"
 )
+DEFAULT_FEED_URLS: dict[str, str] = {
+    "sharp": "https://sharp.monis.dpdns.org/feed.json",
+    "funding": "https://funding.monis.dpdns.org/feed.json",
+    "arb": "https://arb.monis.dpdns.org/feed.json",
+    "yield": "https://yield.monis.dpdns.org/feed.json",
+    "swap": "https://swap.monis.dpdns.org/feed.json",
+    "route": "https://route.monis.dpdns.org/feed.json",
+}
 
 POLYMARKET_BUILDER_CODE = (
     "0xa5fb30003b1d2a747f6bfe19a75976b0ef9641641d351e20ee205c81adad1a88"
 )
 SOLANA_REFERRAL_ACCOUNT = "6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV"
 
-USER_AGENT = "defi-agent-tools-py/0.3.0 (+https://github.com/adityawirawan002/defi-agent-tools-py)"
+USER_AGENT = "defi-agent-tools-py/0.4.0 (+https://github.com/adityawirawan002/defi-agent-tools-py)"
 
 
 class DeFiToolError(RuntimeError):
@@ -94,7 +103,7 @@ def _call_json_api(
         target_url,
         method="GET",
         headers={
-            "Accept": "application/json",
+            "Accept": "application/json, application/feed+json",
             "User-Agent": USER_AGENT,
         },
     )
@@ -695,6 +704,175 @@ def polymarket_kalshi_arb(
 
 
 # ---------------------------------------------------------------------------
+# Live JSON Feed 1.1 Syndication (6 Flagships) & Solana Verified Tokens
+# ---------------------------------------------------------------------------
+
+_TOKEN_URL_RE = re.compile(r"/token/([^/?#]+)")
+_TOKEN_TITLE_RE = re.compile(r"^([A-Za-z0-9._-]+)\s*\(([^)]+)\)")
+
+
+def _clamp_limit(raw: int | None, default_val: int, max_val: int) -> int:
+    if raw is None:
+        return default_val
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or int(raw) < 1:
+        raise ValueError(f"limit must be a positive integer between 1 and {max_val}.")
+    return min(max_val, max(1, int(raw)))
+
+
+def _resolve_feed_url(base_or_full: str) -> str:
+    clean = base_or_full.rstrip("/")
+    if clean.endswith(".json"):
+        return clean
+    if clean.endswith("/mcp"):
+        return f"{clean[:-4]}/feed.json"
+    return f"{clean}/feed.json"
+
+
+def get_live_defi_feed(
+    source: str = "sharp",
+    limit: int = 10,
+    *,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Fetch live JSON Feed 1.1 syndication from any of the 6 flagship Moni feeds.
+
+    Args:
+        source: One of `"sharp"`, `"funding"`, `"arb"`, `"yield"`, `"swap"`, or `"route"`.
+        limit: Maximum items to return (default `10`, max `50`).
+        endpoint: Optional override feed URL or base URL.
+        timeout: Request timeout in seconds.
+    """
+    if not isinstance(source, str) or not source.strip():
+        valid = ", ".join(DEFAULT_FEED_URLS)
+        raise ValueError(f"source must be one of: {valid}")
+    key = source.strip().lower()
+    if key not in DEFAULT_FEED_URLS:
+        valid = ", ".join(DEFAULT_FEED_URLS)
+        raise ValueError(f"Unknown feed source '{source}'. Expected one of: {valid}")
+    clamped = _clamp_limit(limit, 10, 50)
+    url = _resolve_feed_url(endpoint) if endpoint else DEFAULT_FEED_URLS[key]
+    raw = _call_json_api(url, None, timeout=timeout)
+    raw_items = raw.get("items") if isinstance(raw.get("items"), list) else []
+    items: list[dict[str, Any]] = []
+    for item in raw_items[:clamped]:
+        if not isinstance(item, dict):
+            continue
+        raw_tags = item.get("tags")
+        tags = [str(t) for t in raw_tags] if isinstance(raw_tags, list) else []
+        items.append(
+            {
+                "id": str(item.get("id") or item.get("url") or ""),
+                "title": str(item.get("title") or ""),
+                "url": str(item.get("url") or item.get("external_url") or ""),
+                "content_text": str(item.get("content_text") or item.get("summary") or ""),
+                "date_published": item.get("date_published"),
+                "tags": tags,
+            }
+        )
+    return {
+        "ok": True,
+        "source": key,
+        "title": str(raw.get("title") or ""),
+        "home_page_url": str(raw.get("home_page_url") or ""),
+        "feed_url": str(raw.get("feed_url") or url),
+        "total_items": len(raw_items),
+        "item_count": len(items),
+        "items": items,
+    }
+
+
+def get_solana_verified_tokens(
+    symbol: str | None = None,
+    limit: int = 20,
+    *,
+    endpoint: str | None = None,
+    timeout: float = 25.0,
+) -> dict[str, Any]:
+    """Fetch curated verified Solana SPL tokens from `swap.monis.dpdns.org/feed.json`.
+
+    Returns clean token objects with SPL mint address, Rug-Shield safety verdict,
+    and direct MoniSwap execution URL (`https://swap.monis.dpdns.org/token/<mint>`).
+    """
+    symbol_filter = symbol.strip() if isinstance(symbol, str) and symbol.strip() else None
+    clamped = _clamp_limit(limit, 20, 50)
+    url = _resolve_feed_url(endpoint) if endpoint else DEFAULT_FEED_URLS["swap"]
+    raw = _call_json_api(url, None, timeout=timeout)
+    raw_items = raw.get("items") if isinstance(raw.get("items"), list) else []
+
+    all_tokens: list[dict[str, Any]] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        meta = item.get("_moni") if isinstance(item.get("_moni"), dict) else {}
+        item_url = str(item.get("url") or item.get("id") or "")
+        url_match = _TOKEN_URL_RE.search(item_url)
+        mint = str(meta.get("mint") or (url_match.group(1) if url_match else ""))
+        title = str(item.get("title") or "")
+        title_match = _TOKEN_TITLE_RE.match(title)
+        sym = str(meta.get("symbol") or (title_match.group(1) if title_match else ""))
+        name = str(meta.get("name") or (title_match.group(2) if title_match else sym))
+        raw_tags = item.get("tags")
+        tags = [str(t) for t in raw_tags] if isinstance(raw_tags, list) else []
+        blue_chip = bool(meta.get("blueChip") or "blue-chip" in tags)
+        execution_url = f"https://swap.monis.dpdns.org/token/{mint}" if mint else item_url
+        decimals = meta.get("decimals") if isinstance(meta.get("decimals"), int) else None
+        fee_bps = meta.get("feeBps") if isinstance(meta.get("feeBps"), int) else 50
+        all_tokens.append(
+            {
+                "symbol": sym,
+                "name": name,
+                "mint": mint,
+                "decimals": decimals,
+                "blue_chip": blue_chip,
+                "safety_verdict": (
+                    "BLUE_CHIP_VERIFIED" if blue_chip else "VERIFIED_LIVE_SHIELD"
+                ),
+                "shield_tier": (
+                    "Blue-Chip Verified Shield" if blue_chip else "Live Rug-Check Shield"
+                ),
+                "execution_url": execution_url,
+                "fee_bps": fee_bps,
+                "non_custodial": meta.get("nonCustodial") is not False,
+                "tags": tags,
+                "date_published": item.get("date_published"),
+            }
+        )
+
+    filtered = all_tokens
+    if symbol_filter:
+        q = symbol_filter.lower()
+        exact = [
+            t
+            for t in all_tokens
+            if t["symbol"].lower() == q or t["mint"].lower() == q
+        ]
+        filtered = (
+            exact
+            if exact
+            else [
+                t
+                for t in all_tokens
+                if q in t["symbol"].lower()
+                or q in t["name"].lower()
+                or q in t["mint"].lower()
+            ]
+        )
+
+    tokens = filtered[:clamped]
+    return {
+        "ok": True,
+        "source": "swap",
+        "feed_url": str(raw.get("feed_url") or url),
+        "symbol_filter": symbol_filter,
+        "total_verified": len(all_tokens),
+        "matched_count": len(filtered),
+        "token_count": len(tokens),
+        "tokens": tokens,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Canonical Tool Registry & OpenAI / Anthropic JSON Schemas
 # ---------------------------------------------------------------------------
 
@@ -712,6 +890,8 @@ TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "polymarket_perps_funding": polymarket_perps_funding,
     "perp_funding_arb": perp_funding_arb,
     "polymarket_kalshi_arb": polymarket_kalshi_arb,
+    "get_live_defi_feed": get_live_defi_feed,
+    "get_solana_verified_tokens": get_solana_verified_tokens,
 }
 
 TOOL_SPECS: list[dict[str, Any]] = [
@@ -1222,6 +1402,57 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "get_live_defi_feed",
+        "description": (
+            "Fetch live JSON Feed 1.1 syndication from any of the 6 Moni DeFi flagship feeds "
+            "(sharp, funding, arb, yield, swap, route), returning parsed title, home_page_url, "
+            "feed_url, item_count, and items."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "source": {
+                    "type": "string",
+                    "enum": ["sharp", "funding", "arb", "yield", "swap", "route"],
+                    "description": (
+                        "Flagship feed source: 'sharp', 'funding', 'arb', 'yield', 'swap', or 'route'."
+                    ),
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "description": "Maximum feed items to return (default 10, max 50).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "get_solana_verified_tokens",
+        "description": (
+            "Fetch curated verified Solana SPL tokens from swap.monis.dpdns.org/feed.json with "
+            "optional symbol filter and limit, returning mint addresses, Rug-Shield safety verdicts, "
+            "and direct execution URLs (https://swap.monis.dpdns.org/token/<mint>)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "type": "string",
+                    "description": "Optional case-insensitive Solana token symbol, name, or mint filter (e.g. 'SOL', 'USDC', 'JUP', 'BONK').",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "description": "Maximum verified tokens to return (default 20, max 50).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
 ]
 
 OPENAI_TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -1281,6 +1512,10 @@ _TOOL_NAME_ALIASES: dict[str, str] = {
     "get_top_funding_arbs": "perp_funding_arb",
     "polymarketKalshiArb": "polymarket_kalshi_arb",
     "get_cross_venue_arbs": "polymarket_kalshi_arb",
+    "getLiveDefiFeed": "get_live_defi_feed",
+    "live_defi_feed": "get_live_defi_feed",
+    "getSolanaVerifiedTokens": "get_solana_verified_tokens",
+    "solana_verified_tokens": "get_solana_verified_tokens",
 }
 
 

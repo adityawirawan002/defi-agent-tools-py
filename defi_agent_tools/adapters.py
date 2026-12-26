@@ -1,4 +1,4 @@
-"""Lazy optional framework adapters for OpenAI Agents SDK, LangChain & CrewAI.
+"""Lazy optional framework adapters for OpenAI Agents SDK, LangChain, CrewAI & AutoGen.
 
 Importing `defi_agent_tools` never imports third-party frameworks. Each adapter
 imports its target library only when called and raises a clear, actionable
@@ -113,3 +113,38 @@ def as_crewai_tools(tool_names: Iterable[str] | None = None) -> list[Any]:
 
             wrapped.append(_make_tool(fn, spec["name"], spec["description"]))
     return wrapped
+
+
+def as_autogen_tools(tool_names: Iterable[str] | None = None) -> list[Any]:
+    """Wrap selected DeFi tools for Microsoft AutoGen (`autogen_core.tools.FunctionTool`)."""
+    function_tool_cls: Any = None
+    try:
+        from autogen_core.tools import FunctionTool  # type: ignore[import-not-found]
+
+        function_tool_cls = FunctionTool
+    except ImportError:
+        try:
+            from autogen.tools import FunctionTool  # type: ignore[import-not-found]
+
+            function_tool_cls = FunctionTool
+        except ImportError as exc:
+            raise ImportError(
+                "AutoGen is not installed. Install it with: "
+                "pip install 'defi-agent-tools[autogen]' (or `pip install autogen-core`)."
+            ) from exc
+
+    specs = _select_specs(tool_names)
+    tools: list[Any] = []
+    for spec in specs:
+        fn = TOOL_FUNCTIONS[spec["name"]]
+        try:
+            tools.append(
+                function_tool_cls(
+                    fn,
+                    description=spec["description"],
+                    name=spec["name"],
+                )
+            )
+        except TypeError:
+            tools.append(function_tool_cls(fn, description=spec["description"]))
+    return tools

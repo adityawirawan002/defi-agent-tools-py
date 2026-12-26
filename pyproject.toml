@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "defi-agent-tools"
-version = "0.3.0"
-description = "Zero-dependency Python AI-agent toolpack (13 live tools) for Polymarket CLOB V2, Polymarket Perps (89 markets) & 8-venue perp funding arb, Polymarket vs Kalshi arbitrage, Solana Rug-Shield + Jupiter Ultra V2, and 59-chain AgentRoute swaps/bridges."
+version = "0.4.0"
+description = "Zero-dependency Python AI-agent toolpack (15 live tools) for Polymarket CLOB V2, Polymarket Perps (89 markets) & 8-venue perp funding arb, Polymarket vs Kalshi arbitrage, 6x live JSON Feed 1.1 syndication, Solana verified tokens & Rug-Shield + Jupiter Ultra V2, and 59-chain AgentRoute swaps/bridges."
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.10"
+requires-python = ">=3.9"
 authors = [
   { name = "Aditya Wirawan", email = "adityawirawan002@users.noreply.github.com" }
 ]
@@ -22,10 +22,12 @@ keywords = [
   "arbitrage",
   "solana",
   "jupiter",
+  "json-feed",
   "cross-chain",
   "openai-agents",
   "langchain",
   "crewai",
+  "autogen",
   "mcp",
   "function-calling"
 ]
@@ -34,6 +36,7 @@ classifiers = [
   "Intended Audience :: Developers",
   "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
@@ -46,7 +49,8 @@ dependencies = []
 openai = ["openai-agents>=0.0.1"]
 langchain = ["langchain-core>=0.2.0"]
 crewai = ["crewai>=0.50.0"]
-all = ["openai-agents>=0.0.1", "langchain-core>=0.2.0", "crewai>=0.50.0"]
+autogen = ["autogen-core>=0.4.0"]
+all = ["openai-agents>=0.0.1", "langchain-core>=0.2.0", "crewai>=0.50.0", "autogen-core>=0.4.0"]
 
 [project.urls]
 Homepage = "https://monis.dpdns.org"
