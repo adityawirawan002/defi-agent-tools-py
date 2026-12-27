@@ -142,9 +142,11 @@ Prefer native MCP? Connect directly to our Official MCP Registry servers:
 }
 ```
 
-- `io.github.adityawirawan002/sharp-polymarket` (`npx @moni73/sharp-poly-cli@1.4.0`, 11 tools)
-- `io.github.adityawirawan002/solana-rug-swap` (`npx @moni73/solana-rug-swap-mcp@1.0.0`)
-- `io.github.adityawirawan002/agentroute` (`npx @moni73/swap-widget@1.0.0`)
+- `io.github.adityawirawan002/sharp-polymarket` (`npx @moni73/sharp-poly-cli@1.4.2`, 11 tools)
+- `io.github.adityawirawan002/solana-rug-swap` (`npx @moni73/solana-rug-swap-mcp@1.0.2`)
+- `io.github.adityawirawan002/agentroute` (`npx @moni73/swap-widget@1.1.0`)
+- **TypeScript / ESM Twin:** [`@moni73/defi-agent-tools@1.3.1`](https://www.npmjs.com/package/@moni73/defi-agent-tools)
+- **Hugging Face Open Datasets (2):** [`Moni73/polymarket-whale-uma-perps-snapshot`](https://huggingface.co/datasets/Moni73/polymarket-whale-uma-perps-snapshot) · [`Moni73/solana-rug-safety-and-defi-funding-snapshot`](https://huggingface.co/datasets/Moni73/solana-rug-safety-and-defi-funding-snapshot)
 
 ---
 
@@ -167,6 +169,8 @@ Prefer native MCP? Connect directly to our Official MCP Registry servers:
 | `agentroute_bridge_quote` | AgentRoute (`route.monis.dpdns.org`) | 59-chain cross-chain bridge quote (Relay, Across, deBridge, LI.FI, Mayan) |
 | `get_live_defi_feed` | 6× JSON Feed 1.1 (`{sharp,funding,arb,yield,swap,route}.monis.dpdns.org/feed.json`) | Live JSON Feed 1.1 syndication across all 6 Moni DeFi flagships (`source`, `limit` 1–50) |
 | `get_solana_verified_tokens` | moni-swap (`swap.monis.dpdns.org/feed.json`) | Curated verified Solana SPL tokens with mint address, Rug-Shield safety verdict, and direct `/token/<mint>` execution URL |
+
+Starting in `v0.4.1`, all 15 tool outputs are additively enriched with 1-click non-custodial execution deep links (`quickTradeUrl`, `copyWhaleUrl`, `perpsTradeUrl`, `swapUrl`, `tokenPageUrl`, `executeUrl`, `corridorUrl`, `tradePolymarketUrl`, `scannerUrl`, `terminalUrl`, `simulatorUrl`, `bridgeUrl`).
 
 ---
 

@@ -51,7 +51,445 @@ POLYMARKET_BUILDER_CODE = (
 )
 SOLANA_REFERRAL_ACCOUNT = "6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV"
 
-USER_AGENT = "defi-agent-tools-py/0.4.0 (+https://github.com/adityawirawan002/defi-agent-tools-py)"
+USER_AGENT = "defi-agent-tools-py/0.4.1 (+https://github.com/adityawirawan002/defi-agent-tools-py)"
+
+# ---------------------------------------------------------------------------
+# 1-Click Non-Custodial Execution Deep-Link Enrichment Helpers (Additive Only)
+# ---------------------------------------------------------------------------
+
+_SHARP_BASE_URL = "https://sharp.monis.dpdns.org"
+_SHARP_TERMINAL_URL = f"{_SHARP_BASE_URL}/"
+_SHARP_PERPS_TERMINAL_URL = f"{_SHARP_BASE_URL}/perps"
+_SWAP_BASE_URL = "https://swap.monis.dpdns.org"
+_SWAP_TERMINAL_URL = f"{_SWAP_BASE_URL}/"
+_ROUTE_BASE_URL = "https://route.monis.dpdns.org"
+_ROUTE_TERMINAL_URL = f"{_ROUTE_BASE_URL}/"
+_FUNDING_BASE_URL = "https://funding.monis.dpdns.org"
+_FUNDING_TERMINAL_URL = f"{_FUNDING_BASE_URL}/"
+_FUNDING_BRIDGE_URL = f"{_ROUTE_BASE_URL}/bridge/base-to-polygon"
+_ARB_SCANNER_URL = "https://arb.monis.dpdns.org/"
+_YIELD_SIMULATOR_URL = "https://yield.monis.dpdns.org/"
+
+
+def _clean_str(value: Any) -> str:
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _build_quick_trade_url(slug: Any) -> str | None:
+    clean = _clean_str(slug)
+    if not clean:
+        return None
+    return f"{_SHARP_BASE_URL}/?slug={urllib.parse.quote(clean, safe='')}"
+
+
+def _build_copy_whale_url(address: Any) -> str | None:
+    clean = _clean_str(address)
+    if not clean or "…" in clean or "..." in clean or "*" in clean:
+        return None
+    return f"{_SHARP_BASE_URL}/?tab=copy&whale={urllib.parse.quote(clean, safe='')}"
+
+
+def _build_perps_trade_url(symbol: Any) -> str | None:
+    clean = _clean_str(symbol)
+    if not clean:
+        return None
+    return f"{_SHARP_PERPS_TERMINAL_URL}/{urllib.parse.quote(clean, safe='')}"
+
+
+def _build_funding_symbol_url(symbol: Any) -> str | None:
+    clean = _clean_str(symbol).upper()
+    if not clean:
+        return None
+    return f"{_FUNDING_BASE_URL}/funding/{urllib.parse.quote(clean, safe='')}"
+
+
+def _build_solana_swap_url(mint: Any) -> str:
+    clean = _clean_str(mint)
+    if not clean:
+        return _SWAP_TERMINAL_URL
+    return f"{_SWAP_BASE_URL}/?outputMint={urllib.parse.quote(clean, safe='')}"
+
+
+def _build_solana_token_page_url(mint: Any) -> str:
+    clean = _clean_str(mint)
+    if not clean:
+        return _SWAP_TERMINAL_URL
+    return f"{_SWAP_BASE_URL}/token/{urllib.parse.quote(clean, safe='')}"
+
+
+def _build_route_swap_execute_url(
+    *,
+    chain: Any = "",
+    token_in: Any = "",
+    token_out: Any = "",
+    amount: Any = "",
+) -> str:
+    parts: list[str] = []
+    c = _clean_str(chain)
+    t_in = _clean_str(token_in)
+    t_out = _clean_str(token_out)
+    amt = _clean_str(amount)
+    if c:
+        parts.append(f"chain={urllib.parse.quote(c, safe='')}")
+    if t_in:
+        parts.append(f"tokenIn={urllib.parse.quote(t_in, safe='')}")
+    if t_out:
+        parts.append(f"tokenOut={urllib.parse.quote(t_out, safe='')}")
+    if amt:
+        parts.append(f"amount={urllib.parse.quote(amt, safe='')}")
+    return f"{_ROUTE_BASE_URL}/?{'&'.join(parts)}" if parts else _ROUTE_TERMINAL_URL
+
+
+def _build_route_bridge_urls(
+    *,
+    origin_chain: Any = "",
+    destination_chain: Any = "",
+    origin_currency: Any = "",
+    amount: Any = "",
+) -> tuple[str, str | None]:
+    from_chain = _clean_str(origin_chain).lower()
+    to_chain = _clean_str(destination_chain).lower()
+    token_in = _clean_str(origin_currency)
+    amt = _clean_str(amount)
+    parts = ["mode=bridge"]
+    if from_chain:
+        parts.append(f"fromChain={urllib.parse.quote(from_chain, safe='')}")
+    if to_chain:
+        parts.append(f"toChain={urllib.parse.quote(to_chain, safe='')}")
+    if token_in:
+        parts.append(f"tokenIn={urllib.parse.quote(token_in, safe='')}")
+    if amt:
+        parts.append(f"amount={urllib.parse.quote(amt, safe='')}")
+    execute_url = f"{_ROUTE_BASE_URL}/?{'&'.join(parts)}"
+    corridor_url = (
+        f"{_ROUTE_BASE_URL}/bridge/{urllib.parse.quote(from_chain, safe='')}-to-{urllib.parse.quote(to_chain, safe='')}"
+        if from_chain and to_chain and from_chain != to_chain
+        else None
+    )
+    return execute_url, corridor_url
+
+
+def _attach_polymarket_item_links(item: Any, *, include_whale: bool = False) -> Any:
+    if not isinstance(item, dict):
+        return item
+    slug = _clean_str(item.get("slug") or item.get("marketSlug") or item.get("eventSlug"))
+    addr = _clean_str(item.get("wallet") or item.get("address") or item.get("proxyWallet"))
+    quick_url = item.get("quickTradeUrl") or (_build_quick_trade_url(slug) if slug else None)
+    copy_url = item.get("copyWhaleUrl") or (
+        _build_copy_whale_url(addr) if include_whale and addr else None
+    )
+    if (not quick_url or quick_url == item.get("quickTradeUrl")) and (
+        not copy_url or copy_url == item.get("copyWhaleUrl")
+    ):
+        return item
+    out = dict(item)
+    if quick_url:
+        out["quickTradeUrl"] = quick_url
+    if copy_url:
+        out["copyWhaleUrl"] = copy_url
+    return out
+
+
+def _enrich_polymarket_payload(
+    payload: dict[str, Any],
+    *,
+    include_whale: bool = False,
+    slug: str | None = None,
+    wallet: str | None = None,
+) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return payload
+    enriched = dict(payload)
+    for key in (
+        "whales",
+        "signals",
+        "trades",
+        "clusters",
+        "traders",
+        "leaderboard",
+        "positions",
+        "opportunities",
+        "disputes",
+        "items",
+    ):
+        if isinstance(enriched.get(key), list):
+            enriched[key] = [
+                _attach_polymarket_item_links(it, include_whale=include_whale)
+                for it in enriched[key]
+            ]
+    if isinstance(enriched.get("market"), dict):
+        enriched["market"] = _attach_polymarket_item_links(
+            enriched["market"], include_whale=False
+        )
+    market_slug = (
+        enriched["market"].get("slug") if isinstance(enriched.get("market"), dict) else None
+    )
+    top_slug = _clean_str(
+        enriched.get("slug")
+        or enriched.get("marketSlug")
+        or enriched.get("eventSlug")
+        or market_slug
+        or slug
+    )
+    if not enriched.get("quickTradeUrl") and top_slug:
+        quick_url = _build_quick_trade_url(top_slug)
+        if quick_url:
+            enriched["quickTradeUrl"] = quick_url
+    if include_whale:
+        top_wallet = _clean_str(
+            enriched.get("wallet")
+            or enriched.get("address")
+            or enriched.get("proxyWallet")
+            or wallet
+        )
+        if not enriched.get("copyWhaleUrl") and top_wallet:
+            copy_url = _build_copy_whale_url(top_wallet)
+            if copy_url:
+                enriched["copyWhaleUrl"] = copy_url
+    if not enriched.get("terminalUrl"):
+        enriched["terminalUrl"] = _SHARP_TERMINAL_URL
+    return enriched
+
+
+def _enrich_perps_payload(
+    payload: dict[str, Any], *, symbol: str | None = None
+) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return payload
+    enriched = dict(payload)
+    for key in ("markets", "perps", "items"):
+        if isinstance(enriched.get(key), list):
+            updated = []
+            for item in enriched[key]:
+                if isinstance(item, dict) and not item.get("perpsTradeUrl"):
+                    sym = _clean_str(item.get("symbol"))
+                    url = _build_perps_trade_url(sym) if sym else None
+                    if url:
+                        copy_item = dict(item)
+                        copy_item["perpsTradeUrl"] = url
+                        updated.append(copy_item)
+                        continue
+                updated.append(item)
+            enriched[key] = updated
+    top_sym = _clean_str(enriched.get("symbol") or symbol)
+    if not enriched.get("perpsTradeUrl") and top_sym:
+        url = _build_perps_trade_url(top_sym)
+        if url:
+            enriched["perpsTradeUrl"] = url
+    if not enriched.get("terminalUrl"):
+        enriched["terminalUrl"] = _SHARP_PERPS_TERMINAL_URL
+    return enriched
+
+
+def _resolve_solana_target_mint(
+    tool_name: str, payload: dict[str, Any], *, mint: str = "", output_mint: str = ""
+) -> str:
+    if not isinstance(payload, dict):
+        return _clean_str(output_mint or mint)
+    raw_mint = payload.get("mint")
+    mint_addr = raw_mint.get("address") if isinstance(raw_mint, dict) else raw_mint
+    quote = payload.get("quote") if isinstance(payload.get("quote"), dict) else {}
+    rug = payload.get("rugCheck") if isinstance(payload.get("rugCheck"), dict) else {}
+    rug_mint = rug.get("mint") if isinstance(rug.get("mint"), dict) else {}
+    if tool_name == "solana_rug_check":
+        return _clean_str(mint_addr or mint)
+    if tool_name == "solana_swap_quote":
+        return _clean_str(payload.get("outputMint") or quote.get("outputMint") or output_mint)
+    if tool_name == "solana_safe_swap_plan":
+        return _clean_str(
+            payload.get("outputMint")
+            or quote.get("outputMint")
+            or rug_mint.get("address")
+            or mint_addr
+            or output_mint
+        )
+    return _clean_str(payload.get("outputMint") or mint_addr or output_mint or mint)
+
+
+def _enrich_solana_payload(
+    tool_name: str, payload: dict[str, Any], *, mint: str = "", output_mint: str = ""
+) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return payload
+    enriched = dict(payload)
+    target = _resolve_solana_target_mint(tool_name, enriched, mint=mint, output_mint=output_mint)
+    if not enriched.get("swapUrl"):
+        enriched["swapUrl"] = _build_solana_swap_url(target)
+    if not enriched.get("tokenPageUrl"):
+        enriched["tokenPageUrl"] = _build_solana_token_page_url(target)
+    if not enriched.get("terminalUrl"):
+        enriched["terminalUrl"] = _SWAP_TERMINAL_URL
+    return enriched
+
+
+def _enrich_agentroute_quote_payload(
+    payload: dict[str, Any],
+    *,
+    chain: str = "",
+    token_in: str = "",
+    token_out: str = "",
+    amount_in: str | None = None,
+    amount_in_raw: str | None = None,
+) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return payload
+    enriched = dict(payload)
+    if not enriched.get("executeUrl"):
+        enriched["executeUrl"] = _build_route_swap_execute_url(
+            chain=enriched.get("chain") or chain,
+            token_in=enriched.get("tokenIn") or token_in,
+            token_out=enriched.get("tokenOut") or token_out,
+            amount=(
+                enriched.get("amountIn")
+                if enriched.get("amountIn") is not None
+                else (
+                    amount_in
+                    if amount_in is not None
+                    else (
+                        enriched.get("amountInRaw")
+                        if enriched.get("amountInRaw") is not None
+                        else amount_in_raw
+                    )
+                )
+            ),
+        )
+    if not enriched.get("terminalUrl"):
+        enriched["terminalUrl"] = _ROUTE_TERMINAL_URL
+    return enriched
+
+
+def _enrich_agentroute_bridge_payload(
+    payload: dict[str, Any],
+    *,
+    origin_chain: str = "",
+    destination_chain: str = "",
+    origin_currency: str = "",
+    amount: str | None = None,
+    amount_raw: str | None = None,
+) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return payload
+    enriched = dict(payload)
+    execute_url, corridor_url = _build_route_bridge_urls(
+        origin_chain=enriched.get("originChain") or enriched.get("fromChain") or origin_chain,
+        destination_chain=(
+            enriched.get("destinationChain") or enriched.get("toChain") or destination_chain
+        ),
+        origin_currency=(
+            enriched.get("originCurrency") or enriched.get("tokenIn") or origin_currency
+        ),
+        amount=(
+            enriched.get("amount")
+            if enriched.get("amount") is not None
+            else (
+                amount
+                if amount is not None
+                else (
+                    enriched.get("amountRaw")
+                    if enriched.get("amountRaw") is not None
+                    else amount_raw
+                )
+            )
+        ),
+    )
+    if not enriched.get("executeUrl"):
+        enriched["executeUrl"] = execute_url
+    if not enriched.get("corridorUrl") and corridor_url:
+        enriched["corridorUrl"] = corridor_url
+    if not enriched.get("terminalUrl"):
+        enriched["terminalUrl"] = _ROUTE_TERMINAL_URL
+    return enriched
+
+
+def _enrich_funding_arb_payload(
+    payload: dict[str, Any], *, symbol: str | None = None
+) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return payload
+    enriched = dict(payload)
+    for key in ("opportunities", "arbs", "items"):
+        if isinstance(enriched.get(key), list):
+            updated = []
+            for item in enriched[key]:
+                if isinstance(item, dict) and not item.get("fundingUrl"):
+                    sym = _clean_str(item.get("symbol"))
+                    url = _build_funding_symbol_url(sym) if sym else None
+                    if url:
+                        copy_item = dict(item)
+                        copy_item["fundingUrl"] = url
+                        updated.append(copy_item)
+                        continue
+                updated.append(item)
+            enriched[key] = updated
+    top_sym = _clean_str(enriched.get("symbol") or symbol)
+    if not enriched.get("fundingUrl") and top_sym:
+        url = _build_funding_symbol_url(top_sym)
+        if url:
+            enriched["fundingUrl"] = url
+    if not enriched.get("terminalUrl"):
+        enriched["terminalUrl"] = _FUNDING_TERMINAL_URL
+    if not enriched.get("bridgeUrl"):
+        enriched["bridgeUrl"] = _FUNDING_BRIDGE_URL
+    return enriched
+
+
+def _enrich_cross_arb_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return payload
+    enriched = dict(payload)
+    for key in ("opportunities", "spreads", "arbs", "items"):
+        if isinstance(enriched.get(key), list):
+            updated = []
+            for item in enriched[key]:
+                if isinstance(item, dict) and not item.get("tradePolymarketUrl"):
+                    poly_obj = item.get("polymarket")
+                    poly_slug = poly_obj.get("slug") if isinstance(poly_obj, dict) else None
+                    slug = _clean_str(
+                        item.get("polymarketSlug")
+                        or item.get("polySlug")
+                        or item.get("slug")
+                        or item.get("marketSlug")
+                        or poly_slug
+                    )
+                    url = _build_quick_trade_url(slug) if slug else None
+                    if url:
+                        copy_item = dict(item)
+                        copy_item["tradePolymarketUrl"] = url
+                        updated.append(copy_item)
+                        continue
+                updated.append(item)
+            enriched[key] = updated
+    if not enriched.get("scannerUrl"):
+        enriched["scannerUrl"] = _ARB_SCANNER_URL
+    if not enriched.get("terminalUrl"):
+        enriched["terminalUrl"] = _SHARP_TERMINAL_URL
+    return enriched
+
+
+def _enrich_feed_payload(source: str, payload: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return payload
+    enriched = dict(payload)
+    if source == "sharp":
+        enriched.setdefault("terminalUrl", _SHARP_TERMINAL_URL)
+    elif source == "funding":
+        enriched.setdefault("terminalUrl", _FUNDING_TERMINAL_URL)
+        enriched.setdefault("bridgeUrl", _FUNDING_BRIDGE_URL)
+    elif source == "arb":
+        enriched.setdefault("scannerUrl", _ARB_SCANNER_URL)
+        enriched.setdefault("terminalUrl", _SHARP_TERMINAL_URL)
+    elif source == "yield":
+        enriched.setdefault("simulatorUrl", _YIELD_SIMULATOR_URL)
+        enriched.setdefault("terminalUrl", _YIELD_SIMULATOR_URL)
+        enriched.setdefault("bridgeUrl", _ROUTE_TERMINAL_URL)
+    elif source == "swap":
+        enriched.setdefault("terminalUrl", _SWAP_TERMINAL_URL)
+    elif source == "route":
+        enriched.setdefault("executeUrl", _ROUTE_TERMINAL_URL)
+        enriched.setdefault("terminalUrl", _ROUTE_TERMINAL_URL)
+    return enriched
 
 
 class DeFiToolError(RuntimeError):
@@ -266,12 +704,13 @@ def polymarket_whales(
         endpoint: Override Sharp MCP URL (defaults to `https://sharp.monis.dpdns.org/mcp`).
         timeout: Request timeout in seconds.
     """
-    return _call_mcp_tool(
+    res = _call_mcp_tool(
         endpoint or DEFAULT_SHARP_MCP_URL,
         "sharp_scan_whales",
         {"min_usd": min_usd, "limit": limit, "query": query},
         timeout=timeout,
     )
+    return _enrich_polymarket_payload(res, include_whale=True)
 
 
 def polymarket_top_whales(
@@ -291,12 +730,13 @@ def polymarket_top_whales(
         endpoint: Override Sharp MCP URL.
         timeout: Request timeout in seconds.
     """
-    return _call_mcp_tool(
+    res = _call_mcp_tool(
         endpoint or DEFAULT_SHARP_MCP_URL,
         "sharp_top_whales",
         {"time_period": time_period, "sort_by": sort_by, "limit": limit},
         timeout=timeout,
     )
+    return _enrich_polymarket_payload(res, include_whale=True)
 
 
 def polymarket_mirror_wallet(
@@ -316,12 +756,13 @@ def polymarket_mirror_wallet(
         endpoint: Override Sharp MCP URL.
         timeout: Request timeout in seconds.
     """
-    return _call_mcp_tool(
+    res = _call_mcp_tool(
         endpoint or DEFAULT_SHARP_MCP_URL,
         "sharp_mirror_wallet",
         {"address": address, "limit": limit, "sort_by": sort_by},
         timeout=timeout,
     )
+    return _enrich_polymarket_payload(res, include_whale=True, wallet=address)
 
 
 def polymarket_uma_disputes(
@@ -341,12 +782,13 @@ def polymarket_uma_disputes(
         endpoint: Override Sharp MCP URL.
         timeout: Request timeout in seconds.
     """
-    return _call_mcp_tool(
+    res = _call_mcp_tool(
         endpoint or DEFAULT_SHARP_MCP_URL,
         "sharp_scan_uma_disputes",
         {"status": status, "limit": limit, "min_volume": min_volume},
         timeout=timeout,
     )
+    return _enrich_polymarket_payload(res, include_whale=False)
 
 
 def polymarket_build_clob_v2_order(
@@ -387,7 +829,7 @@ def polymarket_build_clob_v2_order(
         endpoint: Override Sharp MCP URL.
         timeout: Request timeout in seconds.
     """
-    return _call_mcp_tool(
+    res = _call_mcp_tool(
         endpoint or DEFAULT_SHARP_MCP_URL,
         "sharp_build_clob_v2_order",
         {
@@ -406,6 +848,7 @@ def polymarket_build_clob_v2_order(
         },
         timeout=timeout,
     )
+    return _enrich_polymarket_payload(res, include_whale=False, slug=slug)
 
 
 # ---------------------------------------------------------------------------
@@ -426,12 +869,13 @@ def solana_rug_check(
         endpoint: Override moni-swap MCP URL (`https://swap.monis.dpdns.org/mcp`).
         timeout: Request timeout in seconds.
     """
-    return _call_mcp_tool(
+    res = _call_mcp_tool(
         endpoint or DEFAULT_SWAP_MCP_URL,
         "solana_rug_check",
         {"mint": mint},
         timeout=timeout,
     )
+    return _enrich_solana_payload("solana_rug_check", res, mint=mint)
 
 
 def solana_swap_quote(
@@ -461,7 +905,7 @@ def solana_swap_quote(
         endpoint: Override moni-swap MCP URL.
         timeout: Request timeout in seconds.
     """
-    return _call_mcp_tool(
+    res = _call_mcp_tool(
         endpoint or DEFAULT_SWAP_MCP_URL,
         "solana_swap_quote",
         {
@@ -474,6 +918,7 @@ def solana_swap_quote(
         },
         timeout=timeout,
     )
+    return _enrich_solana_payload("solana_swap_quote", res, output_mint=output_mint)
 
 
 def solana_safe_swap_plan(
@@ -500,7 +945,7 @@ def solana_safe_swap_plan(
         endpoint: Override moni-swap MCP URL.
         timeout: Request timeout in seconds.
     """
-    return _call_mcp_tool(
+    res = _call_mcp_tool(
         endpoint or DEFAULT_SWAP_MCP_URL,
         "solana_safe_swap_plan",
         {
@@ -512,6 +957,7 @@ def solana_safe_swap_plan(
         },
         timeout=timeout,
     )
+    return _enrich_solana_payload("solana_safe_swap_plan", res, output_mint=output_mint)
 
 
 # ---------------------------------------------------------------------------
@@ -553,7 +999,7 @@ def agentroute_quote(
         endpoint: Override AgentRoute MCP URL (`https://route.monis.dpdns.org/mcp`).
         timeout: Request timeout in seconds.
     """
-    return _call_mcp_tool(
+    res = _call_mcp_tool(
         endpoint or DEFAULT_ROUTE_MCP_URL,
         "get_swap_quote",
         {
@@ -569,6 +1015,14 @@ def agentroute_quote(
             "provider": provider,
         },
         timeout=timeout,
+    )
+    return _enrich_agentroute_quote_payload(
+        res,
+        chain=chain,
+        token_in=token_in,
+        token_out=token_out,
+        amount_in=amount_in,
+        amount_in_raw=amount_in_raw,
     )
 
 
@@ -610,7 +1064,7 @@ def agentroute_bridge_quote(
         endpoint: Override AgentRoute MCP URL.
         timeout: Request timeout in seconds.
     """
-    return _call_mcp_tool(
+    res = _call_mcp_tool(
         endpoint or DEFAULT_ROUTE_MCP_URL,
         "get_cross_chain_bridge_quote",
         {
@@ -628,6 +1082,14 @@ def agentroute_bridge_quote(
             "provider": provider,
         },
         timeout=timeout,
+    )
+    return _enrich_agentroute_bridge_payload(
+        res,
+        origin_chain=origin_chain,
+        destination_chain=destination_chain,
+        origin_currency=origin_currency,
+        amount=amount,
+        amount_raw=amount_raw,
     )
 
 
@@ -662,11 +1124,12 @@ def polymarket_perps_funding(
     else:
         url = _resolve_rest_url(DEFAULT_SHARP_PERPS_API_URL, "/api/perps")
     clean_symbol = symbol.strip() if isinstance(symbol, str) and symbol.strip() else None
-    return _call_json_api(
+    res = _call_json_api(
         url,
         {"category": category, "sort": sort, "symbol": clean_symbol, "limit": limit},
         timeout=timeout,
     )
+    return _enrich_perps_payload(res, symbol=clean_symbol)
 
 
 def perp_funding_arb(
@@ -685,11 +1148,12 @@ def perp_funding_arb(
     url = _resolve_rest_url(
         endpoint or DEFAULT_FUNDING_API_URL, "/api/opportunities"
     )
-    return _call_json_api(
+    res = _call_json_api(
         url,
         {"symbol": symbol, "dexOnly": dex_only, "limit": limit},
         timeout=timeout,
     )
+    return _enrich_funding_arb_payload(res, symbol=symbol)
 
 
 def polymarket_kalshi_arb(
@@ -700,7 +1164,8 @@ def polymarket_kalshi_arb(
 ) -> dict[str, Any]:
     """Scan live cross-venue Polymarket vs Kalshi (+ Limitless Base) arbitrage spreads."""
     url = _resolve_rest_url(endpoint or DEFAULT_ARB_API_URL, "/api/spreads")
-    return _call_json_api(url, {"limit": limit}, timeout=timeout)
+    res = _call_json_api(url, {"limit": limit}, timeout=timeout)
+    return _enrich_cross_arb_payload(res)
 
 
 # ---------------------------------------------------------------------------
@@ -770,7 +1235,9 @@ def get_live_defi_feed(
                 "tags": tags,
             }
         )
-    return {
+    return _enrich_feed_payload(
+        key,
+        {
         "ok": True,
         "source": key,
         "title": str(raw.get("title") or ""),
@@ -779,7 +1246,8 @@ def get_live_defi_feed(
         "total_items": len(raw_items),
         "item_count": len(items),
         "items": items,
-    }
+        },
+    )
 
 
 def get_solana_verified_tokens(
@@ -832,6 +1300,9 @@ def get_solana_verified_tokens(
                     "Blue-Chip Verified Shield" if blue_chip else "Live Rug-Check Shield"
                 ),
                 "execution_url": execution_url,
+                "swapUrl": _build_solana_swap_url(mint),
+                "tokenPageUrl": _build_solana_token_page_url(mint),
+                "terminalUrl": _SWAP_TERMINAL_URL,
                 "fee_bps": fee_bps,
                 "non_custodial": meta.get("nonCustodial") is not False,
                 "tags": tags,
@@ -860,6 +1331,7 @@ def get_solana_verified_tokens(
         )
 
     tokens = filtered[:clamped]
+    first_mint = tokens[0]["mint"] if tokens else ""
     return {
         "ok": True,
         "source": "swap",
@@ -869,6 +1341,9 @@ def get_solana_verified_tokens(
         "matched_count": len(filtered),
         "token_count": len(tokens),
         "tokens": tokens,
+        "swapUrl": _build_solana_swap_url(first_mint),
+        "tokenPageUrl": _build_solana_token_page_url(first_mint),
+        "terminalUrl": _SWAP_TERMINAL_URL,
     }
 
 

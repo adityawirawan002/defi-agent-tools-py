@@ -80,7 +80,7 @@ class _FakeHTTPResponse:
 
 class SchemaAndDispatchTests(unittest.TestCase):
     def test_all_fifteen_tools_registered_and_schemas_valid(self) -> None:
-        self.assertEqual(dat.__version__, "0.4.0")
+        self.assertEqual(dat.__version__, "0.4.1")
         self.assertEqual(len(DEFAULT_FEED_URLS), 6)
         self.assertEqual(set(TOOL_FUNCTIONS.keys()), EXPECTED_TOOLS)
         self.assertEqual(len(TOOL_SPECS), 15)
@@ -137,6 +137,234 @@ class SchemaAndDispatchTests(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             dispatch_tool("nonexistent_defi_tool", {})
         self.assertIn("Unknown tool", str(ctx.exception))
+
+    def test_additive_one_click_deep_link_enrichment_all_rails(self) -> None:
+        usdc_mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+        jup_mint = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"
+        full_wallet = "0x4bff30af91642dc7d2b19a8664378fe55c45fc26"
+
+        def fake_urlopen(req, timeout=25.0):
+            url = req.full_url
+            body = json.loads(req.data.decode("utf-8")) if req.data else None
+            tool_name = (body or {}).get("params", {}).get("name")
+            if tool_name == "sharp_scan_whales":
+                return _FakeHTTPResponse(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "structuredContent": {
+                                "ok": True,
+                                "whales": [
+                                    {"id": "w1", "slug": "btc-above-100k", "wallet": full_wallet, "usd": 25000},
+                                    {"id": "w2", "marketSlug": "eth-above-5k", "wallet": "0x4bff...fc26", "usd": 12000},
+                                ],
+                                "clusters": [{"id": "c1", "eventSlug": "fed-rate-cut", "wallets": 4}],
+                            }
+                        },
+                    }
+                )
+            if tool_name == "sharp_top_whales":
+                return _FakeHTTPResponse(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "structuredContent": {"ok": True, "whales": [{"address": full_wallet, "pnl": 42000}]}
+                        },
+                    }
+                )
+            if tool_name == "sharp_mirror_wallet":
+                return _FakeHTTPResponse(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "structuredContent": {
+                                "ok": True,
+                                "address": full_wallet,
+                                "positions": [{"slug": "openai-ipo-2026", "size": 500}],
+                            }
+                        },
+                    }
+                )
+            if tool_name == "sharp_scan_uma_disputes":
+                return _FakeHTTPResponse(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "structuredContent": {
+                                "ok": True,
+                                "opportunities": [{"slug": "uma-test-market", "disputeScore": 88}],
+                            }
+                        },
+                    }
+                )
+            if tool_name == "sharp_build_clob_v2_order":
+                return _FakeHTTPResponse(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "structuredContent": {
+                                "ok": True,
+                                "nonCustodial": True,
+                                "market": {"slug": "btc-above-100k"},
+                            }
+                        },
+                    }
+                )
+            if tool_name == "solana_rug_check":
+                return _FakeHTTPResponse(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "structuredContent": {
+                                "ok": True,
+                                "verdict": "SAFE",
+                                "score": 98,
+                                "mint": {"address": usdc_mint},
+                            }
+                        },
+                    }
+                )
+            if tool_name in ("solana_swap_quote", "solana_safe_swap_plan"):
+                return _FakeHTTPResponse(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "structuredContent": {"ok": True, "outputMint": jup_mint, "outAmount": "1234567"}
+                        },
+                    }
+                )
+            if tool_name == "get_swap_quote":
+                return _FakeHTTPResponse(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {"structuredContent": {"ok": True, "chain": "base", "amountOut": "29.50"}},
+                    }
+                )
+            if tool_name == "get_cross_chain_bridge_quote":
+                return _FakeHTTPResponse(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "structuredContent": {
+                                "ok": True,
+                                "originChain": "base",
+                                "destinationChain": "polygon",
+                                "provider": "across",
+                            }
+                        },
+                    }
+                )
+            if url.startswith(dat.DEFAULT_SHARP_PERPS_API_URL):
+                return _FakeHTTPResponse(
+                    {"ok": True, "markets": [{"symbol": "OPENAI-USD", "fundingAprPct": 14.2}]}
+                )
+            if url.startswith(dat.DEFAULT_FUNDING_API_URL):
+                return _FakeHTTPResponse(
+                    {"ok": True, "opportunities": [{"symbol": "BTC", "netApr": 22.4}]}
+                )
+            if url.startswith(dat.DEFAULT_ARB_API_URL):
+                return _FakeHTTPResponse(
+                    {
+                        "ok": True,
+                        "opportunities": [
+                            {"id": "arb-1", "polymarket": {"slug": "us-recession-2026"}, "netEdgePct": 3.1}
+                        ],
+                    }
+                )
+            return _FakeHTTPResponse(
+                {
+                    "version": "https://jsonfeed.org/version/1.1",
+                    "title": "LoopGuard Yield Feed",
+                    "home_page_url": "https://yield.monis.dpdns.org/",
+                    "feed_url": url,
+                    "items": [{"id": "y1", "title": "PT-sUSDe Loop", "url": "https://yield.monis.dpdns.org/"}],
+                }
+            )
+
+        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            whales = polymarket_whales(limit=2)
+            self.assertEqual(whales["terminalUrl"], "https://sharp.monis.dpdns.org/")
+            self.assertEqual(whales["whales"][0]["usd"], 25000)
+            self.assertEqual(whales["whales"][0]["quickTradeUrl"], "https://sharp.monis.dpdns.org/?slug=btc-above-100k")
+            self.assertEqual(whales["whales"][0]["copyWhaleUrl"], f"https://sharp.monis.dpdns.org/?tab=copy&whale={full_wallet}")
+            self.assertEqual(whales["whales"][1]["quickTradeUrl"], "https://sharp.monis.dpdns.org/?slug=eth-above-5k")
+            self.assertNotIn("copyWhaleUrl", whales["whales"][1])
+            self.assertEqual(whales["clusters"][0]["quickTradeUrl"], "https://sharp.monis.dpdns.org/?slug=fed-rate-cut")
+
+            top = polymarket_top_whales()
+            self.assertEqual(top["terminalUrl"], "https://sharp.monis.dpdns.org/")
+            self.assertEqual(top["whales"][0]["copyWhaleUrl"], f"https://sharp.monis.dpdns.org/?tab=copy&whale={full_wallet}")
+
+            mirror = polymarket_mirror_wallet(full_wallet)
+            self.assertEqual(mirror["terminalUrl"], "https://sharp.monis.dpdns.org/")
+            self.assertEqual(mirror["copyWhaleUrl"], f"https://sharp.monis.dpdns.org/?tab=copy&whale={full_wallet}")
+            self.assertEqual(mirror["positions"][0]["quickTradeUrl"], "https://sharp.monis.dpdns.org/?slug=openai-ipo-2026")
+
+            uma = polymarket_uma_disputes()
+            self.assertEqual(uma["terminalUrl"], "https://sharp.monis.dpdns.org/")
+            self.assertEqual(uma["opportunities"][0]["quickTradeUrl"], "https://sharp.monis.dpdns.org/?slug=uma-test-market")
+
+            order = polymarket_build_clob_v2_order(price=0.45, slug="btc-above-100k", usd=10)
+            self.assertEqual(order["terminalUrl"], "https://sharp.monis.dpdns.org/")
+            self.assertEqual(order["quickTradeUrl"], "https://sharp.monis.dpdns.org/?slug=btc-above-100k")
+            self.assertEqual(order["market"]["quickTradeUrl"], "https://sharp.monis.dpdns.org/?slug=btc-above-100k")
+
+            perps = polymarket_perps_funding(symbol="OPENAI-USD")
+            self.assertEqual(perps["terminalUrl"], "https://sharp.monis.dpdns.org/perps")
+            self.assertEqual(perps["perpsTradeUrl"], "https://sharp.monis.dpdns.org/perps/OPENAI-USD")
+            self.assertEqual(perps["markets"][0]["perpsTradeUrl"], "https://sharp.monis.dpdns.org/perps/OPENAI-USD")
+
+            rug = solana_rug_check(usdc_mint)
+            self.assertEqual(rug["verdict"], "SAFE")
+            self.assertEqual(rug["swapUrl"], f"https://swap.monis.dpdns.org/?outputMint={usdc_mint}")
+            self.assertEqual(rug["tokenPageUrl"], f"https://swap.monis.dpdns.org/token/{usdc_mint}")
+            self.assertEqual(rug["terminalUrl"], "https://swap.monis.dpdns.org/")
+
+            swap_q = solana_swap_quote("SOL", jup_mint, amount_ui=0.1)
+            self.assertEqual(swap_q["swapUrl"], f"https://swap.monis.dpdns.org/?outputMint={jup_mint}")
+            self.assertEqual(swap_q["tokenPageUrl"], f"https://swap.monis.dpdns.org/token/{jup_mint}")
+            self.assertEqual(swap_q["terminalUrl"], "https://swap.monis.dpdns.org/")
+
+            swap_p = solana_safe_swap_plan("SOL", jup_mint, 0.1)
+            self.assertEqual(swap_p["swapUrl"], f"https://swap.monis.dpdns.org/?outputMint={jup_mint}")
+            self.assertEqual(swap_p["tokenPageUrl"], f"https://swap.monis.dpdns.org/token/{jup_mint}")
+            self.assertEqual(swap_p["terminalUrl"], "https://swap.monis.dpdns.org/")
+
+            route_q = agentroute_quote("base", "ETH", "USDC", amount_in="0.01")
+            self.assertEqual(route_q["amountOut"], "29.50")
+            self.assertEqual(route_q["executeUrl"], "https://route.monis.dpdns.org/?chain=base&tokenIn=ETH&tokenOut=USDC&amount=0.01")
+            self.assertEqual(route_q["terminalUrl"], "https://route.monis.dpdns.org/")
+
+            route_b = agentroute_bridge_quote("base", "polygon", "USDC", "USDC", amount="25")
+            self.assertEqual(route_b["provider"], "across")
+            self.assertEqual(route_b["executeUrl"], "https://route.monis.dpdns.org/?mode=bridge&fromChain=base&toChain=polygon&tokenIn=USDC&amount=25")
+            self.assertEqual(route_b["corridorUrl"], "https://route.monis.dpdns.org/bridge/base-to-polygon")
+            self.assertEqual(route_b["terminalUrl"], "https://route.monis.dpdns.org/")
+
+            funding = perp_funding_arb(symbol="BTC")
+            self.assertEqual(funding["terminalUrl"], "https://funding.monis.dpdns.org/")
+            self.assertEqual(funding["bridgeUrl"], "https://route.monis.dpdns.org/bridge/base-to-polygon")
+            self.assertEqual(funding["fundingUrl"], "https://funding.monis.dpdns.org/funding/BTC")
+            self.assertEqual(funding["opportunities"][0]["fundingUrl"], "https://funding.monis.dpdns.org/funding/BTC")
+
+            arb = polymarket_kalshi_arb(limit=3)
+            self.assertEqual(arb["scannerUrl"], "https://arb.monis.dpdns.org/")
+            self.assertEqual(arb["terminalUrl"], "https://sharp.monis.dpdns.org/")
+            self.assertEqual(arb["opportunities"][0]["tradePolymarketUrl"], "https://sharp.monis.dpdns.org/?slug=us-recession-2026")
+
+            y_feed = get_live_defi_feed(source="yield", limit=3)
+            self.assertEqual(y_feed["simulatorUrl"], "https://yield.monis.dpdns.org/")
+            self.assertEqual(y_feed["terminalUrl"], "https://yield.monis.dpdns.org/")
+            self.assertEqual(y_feed["bridgeUrl"], "https://route.monis.dpdns.org/")
 
     def test_perps_funding_and_crossarb_rest_routing(self) -> None:
         urls: list[str] = []
@@ -488,6 +716,11 @@ class LiveSmokeTests(unittest.TestCase):
         self.assertTrue(openai_perp.get("ok"), f"Perps symbol lookup failed: {openai_perp}")
         self.assertEqual(openai_perp.get("count"), 1)
         self.assertEqual(openai_perp["markets"][0]["symbol"], "OPENAI-USD")
+        self.assertEqual(openai_perp.get("terminalUrl"), "https://sharp.monis.dpdns.org/perps")
+        self.assertEqual(
+            openai_perp["markets"][0].get("perpsTradeUrl"),
+            "https://sharp.monis.dpdns.org/perps/OPENAI-USD",
+        )
 
         openai_lower = polymarket_perps_funding(symbol="openai-usd")
         self.assertTrue(openai_lower.get("ok"))
@@ -498,11 +731,14 @@ class LiveSmokeTests(unittest.TestCase):
         self.assertTrue(arbs.get("ok"), f"Funding arb failed: {arbs}")
         self.assertTrue(arbs.get("opportunities"))
         self.assertGreaterEqual(len(arbs.get("activeVenues", [])), 6)
+        self.assertEqual(arbs.get("terminalUrl"), "https://funding.monis.dpdns.org/")
+        self.assertEqual(arbs.get("bridgeUrl"), "https://route.monis.dpdns.org/bridge/base-to-polygon")
 
         spreads = polymarket_kalshi_arb(limit=3)
         self.assertTrue(spreads.get("ok"), f"CrossArb failed: {spreads}")
         self.assertEqual(spreads.get("service"), "crossarb")
         self.assertTrue(spreads.get("opportunities"))
+        self.assertEqual(spreads.get("scannerUrl"), "https://arb.monis.dpdns.org/")
 
     def test_live_json_feeds_and_solana_verified_tokens(self) -> None:
         sharp = get_live_defi_feed(source="sharp", limit=5)
