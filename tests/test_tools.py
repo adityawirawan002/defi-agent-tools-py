@@ -80,7 +80,7 @@ class _FakeHTTPResponse:
 
 class SchemaAndDispatchTests(unittest.TestCase):
     def test_all_fifteen_tools_registered_and_schemas_valid(self) -> None:
-        self.assertEqual(dat.__version__, "0.4.1")
+        self.assertEqual(dat.__version__, "0.5.0")
         self.assertEqual(len(DEFAULT_FEED_URLS), 6)
         self.assertEqual(set(TOOL_FUNCTIONS.keys()), EXPECTED_TOOLS)
         self.assertEqual(len(TOOL_SPECS), 15)

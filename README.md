@@ -1,9 +1,10 @@
 # `defi-agent-tools-py`
 
-Zero-dependency Python 3.9+ AI-agent toolpack for **non-custodial DeFi & prediction market execution** across **OpenAI Agents SDK**, **LangChain**, **CrewAI**, **AutoGen**, **Anthropic Claude**, and raw function calling.
+Zero-dependency Python 3.9+ AI-agent toolpack & **built-in 15-tool stdio MCP server** (`v0.5.0`) for **non-custodial DeFi & prediction market execution** across **Claude Desktop, Cursor, Windsurf, OpenAI Agents SDK, LangChain, CrewAI, AutoGen, Anthropic Claude**, and raw function calling.
 
 - **Zero mandatory dependencies** — pure Python standard library (`urllib` + `json`).
 - **Zero API keys, zero KYC, zero custody** — private keys never enter this library or its backing servers.
+- **Built-in 15-tool Stdio MCP Server (`v0.5.0`)** — run `python3 -m defi_agent_tools.mcp` (or `defi-agent-tools-mcp`) for newline-delimited JSON-RPC 2.0 (`MCP 2025-03-26` & `2024-11-05`) with zero third-party packages.
 - **15 live, typed tools** backed by 6 production Cloudflare Worker MCP, REST & JSON Feed 1.1 rails:
   - **Polymarket CLOB V2 (`sharp.monis.dpdns.org`)** — whale prints, top-whales leaderboard, wallet position mirror, UMA Optimistic Oracle disputes, unsigned EIP-712 CLOB V2 order builder.
   - **Polymarket Perps (89 Markets) & 8-Venue FundingRadar (`sharp.monis.dpdns.org/perps` & `funding.monis.dpdns.org`)** — live Polymarket Perpetual 1h funding APR & OI across 89 SSR per-market pages (`pre_ipo` e.g. [OPENAI-USD](https://sharp.monis.dpdns.org/perps/OPENAI-USD), `commodity`/GPU e.g. [H100-USD](https://sharp.monis.dpdns.org/perps/H100-USD), `equity`, `index`, `crypto` e.g. [BTC-USD](https://sharp.monis.dpdns.org/perps/BTC-USD)), plus 8-venue perp funding-rate arbitrage (Hyperliquid, Binance, Bybit, Lighter, dYdX v4, Aster, Gate.io, Polymarket Perps).
@@ -11,6 +12,40 @@ Zero-dependency Python 3.9+ AI-agent toolpack for **non-custodial DeFi & predict
   - **Solana Rug-Shield + Jupiter Ultra V2 (`swap.monis.dpdns.org`)** — on-chain SPL/Token-2022 rug check, curated verified Solana SPL token directory (`get_solana_verified_tokens`), Jupiter Ultra V2 swap quotes, atomic pre-trade safe swap plans.
   - **59-Chain AgentRoute (`route.monis.dpdns.org`)** — multi-DEX EVM/Solana quotes & 59-chain cross-chain bridge quotes (Relay, Across, deBridge DLN, LI.FI, Mayan Swift).
   - **6× Live JSON Feed 1.1 Syndication (`get_live_defi_feed`)** — unified JSON Feed 1.1 reader for `sharp`, `funding`, `arb`, `yield`, `swap`, and `route`.
+
+---
+
+## 1-Command Python Stdio MCP Server (15 Tools, Zero Dependencies)
+
+Launch all 15 DeFi tools directly over stdio MCP (`2025-03-26` / `2024-11-05`) with zero external packages:
+
+```bash
+python3 -m defi_agent_tools.mcp
+# or after `pip install`:
+defi-agent-tools-mcp
+```
+
+Add to **Claude Desktop**, **Cursor**, or **Windsurf** (`mcpServers` config):
+
+```json
+{
+  "mcpServers": {
+    "defi-agent-tools-py": {
+      "command": "python3",
+      "args": ["-m", "defi_agent_tools.mcp"]
+    }
+  }
+}
+```
+
+Programmatic usage:
+
+```python
+from defi_agent_tools import handle_mcp_request, run_stdio_mcp_server
+
+resp = handle_mcp_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+print(len(resp["result"]["tools"]))  # 15
+```
 
 ---
 
@@ -145,7 +180,7 @@ Prefer native MCP? Connect directly to our Official MCP Registry servers:
 - `io.github.adityawirawan002/sharp-polymarket` (`npx @moni73/sharp-poly-cli@1.4.2`, 11 tools)
 - `io.github.adityawirawan002/solana-rug-swap` (`npx @moni73/solana-rug-swap-mcp@1.0.2`)
 - `io.github.adityawirawan002/agentroute` (`npx @moni73/swap-widget@1.1.0`)
-- **TypeScript / ESM Twin:** [`@moni73/defi-agent-tools@1.3.1`](https://www.npmjs.com/package/@moni73/defi-agent-tools)
+- **TypeScript / ESM Twin & Official MCP Registry (`io.github.adityawirawan002/defi-agent-tools`):** [`@moni73/defi-agent-tools@1.4.0`](https://www.npmjs.com/package/@moni73/defi-agent-tools) (`npx -y @moni73/defi-agent-tools`)
 - **Hugging Face Open Datasets (2):** [`Moni73/polymarket-whale-uma-perps-snapshot`](https://huggingface.co/datasets/Moni73/polymarket-whale-uma-perps-snapshot) · [`Moni73/solana-rug-safety-and-defi-funding-snapshot`](https://huggingface.co/datasets/Moni73/solana-rug-safety-and-defi-funding-snapshot)
 
 ---
@@ -171,6 +206,7 @@ Prefer native MCP? Connect directly to our Official MCP Registry servers:
 | `get_solana_verified_tokens` | moni-swap (`swap.monis.dpdns.org/feed.json`) | Curated verified Solana SPL tokens with mint address, Rug-Shield safety verdict, and direct `/token/<mint>` execution URL |
 
 Starting in `v0.4.1`, all 15 tool outputs are additively enriched with 1-click non-custodial execution deep links (`quickTradeUrl`, `copyWhaleUrl`, `perpsTradeUrl`, `swapUrl`, `tokenPageUrl`, `executeUrl`, `corridorUrl`, `tradePolymarketUrl`, `scannerUrl`, `terminalUrl`, `simulatorUrl`, `bridgeUrl`).
+Starting in `v0.5.0`, the package ships with a built-in zero-dependency 15-tool stdio MCP server (`python3 -m defi_agent_tools.mcp` / `defi-agent-tools-mcp`).
 
 ---
 

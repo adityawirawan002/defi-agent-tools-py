@@ -51,7 +51,7 @@ POLYMARKET_BUILDER_CODE = (
 )
 SOLANA_REFERRAL_ACCOUNT = "6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV"
 
-USER_AGENT = "defi-agent-tools-py/0.4.1 (+https://github.com/adityawirawan002/defi-agent-tools-py)"
+USER_AGENT = "defi-agent-tools-py/0.5.0 (+https://github.com/adityawirawan002/defi-agent-tools-py)"
 
 # ---------------------------------------------------------------------------
 # 1-Click Non-Custodial Execution Deep-Link Enrichment Helpers (Additive Only)

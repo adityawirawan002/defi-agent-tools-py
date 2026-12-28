@@ -9,8 +9,13 @@ Exposes 15 typed, non-custodial functions covering:
 - 6x live JSON Feed 1.1 syndication across Sharp, FundingRadar, CrossArb, LoopGuard, MoniSwap & AgentRoute
 
 Includes OpenAI & Anthropic JSON schemas, a universal `dispatch_tool()` router,
+a zero-dependency 15-tool stdio MCP server (`python3 -m defi_agent_tools.mcp`),
 and lazy optional adapters for OpenAI Agents SDK, LangChain, CrewAI, and AutoGen.
 """
+
+from __future__ import annotations
+
+from typing import Any
 
 from .adapters import (
     as_autogen_tools,
@@ -51,7 +56,31 @@ from .tools import (
     solana_swap_quote,
 )
 
-__version__ = "0.4.1"
+__version__ = "0.5.0"
+
+_LAZY_MCP_EXPORTS = frozenset(
+    {
+        "MCP_PROTOCOL_VERSION",
+        "SUPPORTED_MCP_PROTOCOL_VERSIONS",
+        "handle_mcp_request",
+        "run_stdio_mcp_server",
+    }
+)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_MCP_EXPORTS:
+        from . import mcp as _mcp
+
+        val = getattr(_mcp, name)
+        globals()[name] = val
+        return val
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))
+
 
 __all__ = [
     "__version__",
@@ -85,6 +114,10 @@ __all__ = [
     "OPENAI_TOOL_SCHEMAS",
     "ANTHROPIC_TOOL_SCHEMAS",
     "dispatch_tool",
+    "MCP_PROTOCOL_VERSION",
+    "SUPPORTED_MCP_PROTOCOL_VERSIONS",
+    "handle_mcp_request",
+    "run_stdio_mcp_server",
     "as_openai_tools",
     "as_langchain_tools",
     "as_crewai_tools",
